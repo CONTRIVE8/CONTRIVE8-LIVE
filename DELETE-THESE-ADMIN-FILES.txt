@@ -1,0 +1,3 @@
+DELETE these two files after extracting:
+  src\pages\admin\StartupManagement.tsx
+  src\pages\admin\JobManagement.tsx

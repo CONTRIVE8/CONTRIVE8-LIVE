@@ -1,0 +1,128 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
+import { useToast } from "@/hooks/use-toast";
+import { refreshInteractions } from "@/lib/interactionCache";
+import { savedHref, savedKind, safeThumb, type SavedItem } from "@/lib/savedItems";
+
+// saved_collections / saved_collection_items are newer than the generated types
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const db = supabase as any;
+
+export interface SavedCollection { id: string; name: string; created_at: string; itemIds: string[] } // itemIds = saved_posts ids
+
+/**
+ * EVERYTHING you saved from Home and SeedShorts, as one list. Reads the same `saved_posts` records both features write, and resolves each
+ * to its original (a short, or a post - including the video posts SeedShorts also plays). An original that is gone is counted, not shown.
+ */
+export function useSavedItems() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ["saved-items", user?.id],
+    enabled: !!user,
+    queryFn: async (): Promise<{ items: SavedItem[]; unavailable: number }> => {
+      const { data, error } = await supabase.from("saved_posts").select("id, target_type, target_id, created_at")
+        .eq("user_id", user!.id).in("target_type", ["post", "short"]).order("created_at", { ascending: false });
+      if (error) throw error;
+      const rows = (data ?? []) as { id: string; target_type: "post" | "short"; target_id: string; created_at: string }[];
+      const ids = (t: string) => rows.filter((r) => r.target_type === t).map((r) => r.target_id);
+      const [posts, shorts] = await Promise.all([
+        ids("post").length ? supabase.from("posts").select("id, content_type, media_url, thumbnail_url, caption, author:profiles!posts_user_id_fkey(full_name)").in("id", ids("post")) : { data: [] },
+        ids("short").length ? supabase.from("shorts").select("id, title, thumbnail_url, creator:profiles!shorts_creator_id_fkey(full_name)").in("id", ids("short")) : { data: [] },
+      ]);
+      const pm = new Map(((posts.data ?? []) as unknown as { id: string; content_type: string; media_url: string | null; thumbnail_url: string | null; caption: string | null; author?: { full_name: string | null } | null }[]).map((p) => [p.id, p]));
+      const sm = new Map(((shorts.data ?? []) as unknown as { id: string; title: string; thumbnail_url: string | null; creator?: { full_name: string | null } | null }[]).map((s) => [s.id, s]));
+      const items: SavedItem[] = [];
+      for (const r of rows) {
+        if (r.target_type === "short") {
+          const s = sm.get(r.target_id); if (!s) continue;
+          items.push({ savedId: r.id, targetType: "short", targetId: r.target_id, kind: "reel", title: s.title, thumbnail: safeThumb(s.thumbnail_url), authorName: s.creator?.full_name ?? null, savedAt: r.created_at, href: savedHref("short", r.target_id) });
+        } else {
+          const p = pm.get(r.target_id); if (!p) continue;
+          const kind = savedKind("post", p.content_type);
+          items.push({ savedId: r.id, targetType: "post", targetId: r.target_id, kind, title: p.caption?.trim() || (kind === "reel" ? "Video" : "Post"),
+            thumbnail: safeThumb(p.content_type === "image" ? p.media_url : p.thumbnail_url), authorName: p.author?.full_name ?? null, savedAt: r.created_at, href: savedHref("post", r.target_id) });
+        }
+      }
+      return { items, unavailable: rows.length - items.length };
+    },
+  });
+}
+
+export function useSavedCollections() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ["saved-items", user?.id, "collections"],
+    enabled: !!user,
+    queryFn: async (): Promise<SavedCollection[]> => {
+      const [c, i] = await Promise.all([
+        db.from("saved_collections").select("id, name, created_at").order("created_at", { ascending: false }),
+        db.from("saved_collection_items").select("collection_id, saved_id"),
+      ]);
+      if (c.error) throw c.error;
+      if (i.error) throw i.error;
+      const by = new Map<string, string[]>();
+      for (const r of (i.data ?? []) as { collection_id: string; saved_id: string }[]) by.set(r.collection_id, [...(by.get(r.collection_id) ?? []), r.saved_id]);
+      return ((c.data ?? []) as { id: string; name: string; created_at: string }[]).map((x) => ({ ...x, itemIds: by.get(x.id) ?? [] }));
+    },
+  });
+}
+
+/** Save-screen mutations. Unsave removes the tile at once and puts it back if the database refuses. */
+export function useSavedActions() {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const listKey = ["saved-items", user?.id];
+  const fail = (title: string) => (e: Error) => toast({ variant: "destructive", title, description: e.message });
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["saved-items"] }); };
+
+  const unsave = useMutation({
+    mutationFn: async (savedIds: string[]) => {
+      if (!user) throw new Error("Not signed in");
+      const { error } = await supabase.from("saved_posts").delete().eq("user_id", user.id).in("id", savedIds);
+      if (error) throw error;
+    },
+    onMutate: async (savedIds) => {
+      await qc.cancelQueries({ queryKey: listKey });
+      const prev = qc.getQueryData<{ items: SavedItem[]; unavailable: number }>(listKey);
+      if (prev) qc.setQueryData(listKey, { ...prev, items: prev.items.filter((i) => !savedIds.includes(i.savedId)) });
+      return { prev };
+    },
+    onError: (e: Error, _v, ctx) => { if (ctx?.prev) qc.setQueryData(listKey, ctx.prev); fail("Couldn't remove it from saved")(e); },
+    onSettled: () => { refresh(); refreshInteractions(qc); },
+  });
+
+  const createCollection = useMutation({
+    mutationFn: async (name: string) => {
+      const { data, error } = await db.from("saved_collections").insert({ name: name.trim() }).select("id, name, created_at").single(); // owner = auth.uid() (column default + RLS)
+      if (error) throw error;
+      return data as { id: string; name: string; created_at: string };
+    },
+    onSuccess: refresh,
+    onError: (e: Error) => fail("Couldn't create the collection")(/duplicate|unique/i.test(e.message) ? new Error("You already have a collection with that name.") : e),
+  });
+  const renameCollection = useMutation({
+    mutationFn: async ({ id, name }: { id: string; name: string }) => { const { error } = await db.from("saved_collections").update({ name: name.trim() }).eq("id", id); if (error) throw error; },
+    onSuccess: refresh, onError: fail("Couldn't rename it"),
+  });
+  const deleteCollection = useMutation({
+    mutationFn: async (id: string) => { const { error } = await db.from("saved_collections").delete().eq("id", id); if (error) throw error; }, // items stay saved
+    onSuccess: refresh, onError: fail("Couldn't delete the collection"),
+  });
+  const addToCollection = useMutation({
+    mutationFn: async ({ collectionId, savedIds }: { collectionId: string; savedIds: string[] }) => {
+      const { error } = await db.from("saved_collection_items").upsert(savedIds.map((saved_id) => ({ collection_id: collectionId, saved_id })), { onConflict: "collection_id,saved_id", ignoreDuplicates: true });
+      if (error) throw error;
+    },
+    onSuccess: () => { refresh(); toast({ title: "Added to collection" }); }, onError: fail("Couldn't add to the collection"),
+  });
+  const removeFromCollection = useMutation({
+    mutationFn: async ({ collectionId, savedIds }: { collectionId: string; savedIds: string[] }) => {
+      const { error } = await db.from("saved_collection_items").delete().eq("collection_id", collectionId).in("saved_id", savedIds);
+      if (error) throw error;
+    },
+    onSuccess: refresh, onError: fail("Couldn't remove it from the collection"),
+  });
+  return { unsave, createCollection, renameCollection, deleteCollection, addToCollection, removeFromCollection };
+}

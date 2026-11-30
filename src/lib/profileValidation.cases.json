@@ -1,0 +1,352 @@
+{
+ "name": [
+  [
+   "Ada Lovelace",
+   true
+  ],
+  [
+   "Al",
+   true
+  ],
+  [
+   "आदित्य पांडे",
+   true
+  ],
+  [
+   "José Álvarez",
+   true
+  ],
+  [
+   "李 雷",
+   true
+  ],
+  [
+   "Anne-Marie O'Neil",
+   true
+  ],
+  [
+   "Aditya Kumar Pandey",
+   true
+  ],
+  [
+   "D’Souza",
+   true
+  ],
+  [
+   "Mary  Jane   Watson",
+   true
+  ],
+  [
+   "Dr. Strange",
+   true
+  ],
+  [
+   "Björk Guðmundsdóttir",
+   true
+  ],
+  [
+   "Nguyễn Văn An",
+   true
+  ],
+  [
+   "محمد علي",
+   true
+  ],
+  [
+   "",
+   false
+  ],
+  [
+   "   ",
+   false
+  ],
+  [
+   "A",
+   false
+  ],
+  [
+   "1",
+   false
+  ],
+  [
+   "12345",
+   false
+  ],
+  [
+   "...",
+   false
+  ],
+  [
+   "!!",
+   false
+  ],
+  [
+   "- -",
+   false
+  ],
+  [
+   "12 34",
+   false
+  ],
+  [
+   "John 3rd",
+   false
+  ],
+  [
+   "R2D2",
+   false
+  ],
+  [
+   "user@name",
+   false
+  ],
+  [
+   "Name_with_underscore",
+   false
+  ],
+  [
+   "aaa",
+   false
+  ],
+  [
+   "xxx",
+   false
+  ],
+  [
+   "test",
+   false
+  ],
+  [
+   "N/A",
+   false
+  ],
+  [
+   "asdf",
+   false
+  ],
+  [
+   "<script>",
+   false
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   false
+  ],
+  [
+   "-Ann",
+   false
+  ],
+  [
+   "Ann--Lee",
+   false
+  ]
+ ],
+ "headline": [
+  [
+   "Computer Science Student | Aspiring Entrepreneur",
+   true
+  ],
+  [
+   "CS student · aspiring founder",
+   true
+  ],
+  [
+   "Full Stack Developer",
+   true
+  ],
+  [
+   "Founder & CEO @ Acme",
+   true
+  ],
+  [
+   "छात्र और उद्यमी",
+   true
+  ],
+  [
+   "Intern",
+   true
+  ],
+  [
+   "B.Tech CSE (3rd year)",
+   true
+  ],
+  [
+   "",
+   false
+  ],
+  [
+   "   ",
+   false
+  ],
+  [
+   "ab",
+   false
+  ],
+  [
+   "123",
+   false
+  ],
+  [
+   "12345 678",
+   false
+  ],
+  [
+   "...!!!",
+   false
+  ],
+  [
+   "!!! ??? ###",
+   false
+  ],
+  [
+   "aaaaaaaa",
+   false
+  ],
+  [
+   "N/A",
+   false
+  ],
+  [
+   "test",
+   false
+  ],
+  [
+   "1 2 3 4",
+   false
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   false
+  ]
+ ],
+ "skill": [
+  [
+   "React",
+   true
+  ],
+  [
+   "Python",
+   true
+  ],
+  [
+   "Public Speaking",
+   true
+  ],
+  [
+   "C",
+   true
+  ],
+  [
+   "R",
+   true
+  ],
+  [
+   "C++",
+   true
+  ],
+  [
+   "C#",
+   true
+  ],
+  [
+   "Node.js",
+   true
+  ],
+  [
+   "UI/UX Design",
+   true
+  ],
+  [
+   "Machine Learning",
+   true
+  ],
+  [
+   "Go",
+   true
+  ],
+  [
+   "Quantum Error Correction",
+   true
+  ],
+  [
+   "छात्र नेतृत्व",
+   true
+  ],
+  [
+   "Next.js 14",
+   true
+  ],
+  [
+   "  Python  ",
+   true
+  ],
+  [
+   "",
+   false
+  ],
+  [
+   "   ",
+   false
+  ],
+  [
+   "free",
+   false
+  ],
+  [
+   "Living",
+   false
+  ],
+  [
+   "FINDING",
+   false
+  ],
+  [
+   "good",
+   false
+  ],
+  [
+   "test",
+   false
+  ],
+  [
+   "123",
+   false
+  ],
+  [
+   "1.5",
+   false
+  ],
+  [
+   "!!!",
+   false
+  ],
+  [
+   "aaaa",
+   false
+  ],
+  [
+   "x",
+   false
+  ],
+  [
+   "ab@cd",
+   false
+  ],
+  [
+   "$$$",
+   false
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   false
+  ],
+  [
+   "https://spam.com",
+   false
+  ],
+  [
+   "www.spam.com",
+   false
+  ]
+ ]
+}

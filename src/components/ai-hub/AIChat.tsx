@@ -1,0 +1,374 @@
+import { Contrive8Logo } from "@/components/brand/Contrive8Logo";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { AlertCircle, ArrowDown, Check, Copy, FileText, Loader2, RotateCcw, X, BrainCircuit } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import { useAIChatStream, type StreamMessage } from "@/hooks/useAIChatStream";
+import { useAuth } from "@/contexts/AuthContext";
+import { useUserMemory } from "@/hooks/useUserMemory";
+import { useActiveWorkspace } from "@/contexts/ActiveWorkspaceContext";
+import { useAIConversations, useConversationMessages, useSaveMessage, type ConversationMessage } from "@/hooks/useAIConversations";
+import { useLatestCiosEvaluation, useSaveCiosEvaluation } from "@/hooks/useCiosEvaluations";
+import type { CiosInputs, CiosResult } from "@/lib/cios/engine";
+import { useAITaskMutations, useConversationTasks, useTaskContext } from "@/hooks/useAITasks";
+import { QUICK_ACTIONS, getModule, workspaceModuleOf, type AIModuleKey } from "@/lib/aiModules";
+import { planNext } from "@/lib/questioning/engine";
+import { guardrailPreamble, routeIntent, runTask, suggestHandoff, summarizeAnswers, type TaskRun } from "@/lib/questioning/run";
+import { TASK_SPECS } from "@/lib/questioning/specs";
+import type { AITask, AnswerMap, TaskType } from "@/lib/questioning/types";
+import { cn } from "@/lib/utils";
+import { Composer } from "./Composer";
+import { MAX_FILES, packMessage, readAttachment, rejectReason, unpackMessage, type Attachment } from "@/lib/attachments";
+import { Markdown } from "./Markdown";
+import { QuestionCard } from "./QuestionCard";
+import { TaskResultCard } from "./TaskResultCard";
+import { CiosHistoryPanel } from "./CiosHistory";
+import { AiQuotaNotice } from "./AiQuotaNotice";
+
+interface Props {
+  moduleKey: AIModuleKey;
+  conversationId: string | null;
+  workspaceId?: string | null;
+  workspaceContext?: Record<string, unknown> | null;
+  /** If true, do not navigate after creating a conversation (workspace embed mode). */
+  embedded?: boolean;
+  /** Override the navigation prefix when creating a new conversation. */
+  baseHref?: string;
+}
+
+type Item =
+  | { kind: "message"; at: number; key: string; m: ConversationMessage }
+  | { kind: "task"; at: number; key: string; t: AITask };
+
+const TYPE_LABEL: Record<TaskType, string> = {
+  idea_validation: "idea validation", idea_discovery: "idea discovery", cios_evaluation: "CIOS evaluation", market_sizing: "market sizing", unit_economics: "unit-economics calculation",
+  pricing_scenario: "pricing scenario", strategy_plan: "strategy plan", roadmap: "roadmap", pitch_support: "pitch help",
+};
+
+export function AIChat({ moduleKey, conversationId, workspaceId = null, workspaceContext = null, embedded = false, baseHref = "/dashboard/ai" }: Props) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { toast } = useToast();
+  const { user } = useAuth();
+  const { data: memory } = useUserMemory();
+  const { activeWorkspace } = useActiveWorkspace();
+  const { ctx } = useTaskContext();
+  const effectiveWorkspaceId = workspaceId ?? (embedded ? null : activeWorkspace?.id ?? null);
+  const saveEvaluation = useSaveCiosEvaluation();
+  const latestEvaluation = useLatestCiosEvaluation(effectiveWorkspaceId);
+  const workspaceLabel = (workspaceContext as { idea_name?: string } | null)?.idea_name ?? activeWorkspace?.idea_name ?? null;
+  const mod = getModule(moduleKey);
+  const ModIcon = mod.icon;
+
+  const [localConvId, setLocalConvId] = useState<string | null>(null);
+  const convId = conversationId ?? localConvId;
+  const { create, update } = useAIConversations(moduleKey);
+  const { data: stored = [], isLoading: loadingMessages } = useConversationMessages(convId);
+  const { data: tasks = [] } = useConversationTasks(convId);
+  const { create: createTask, patch: patchTask } = useAITaskMutations();
+  const saveMessage = useSaveMessage();
+  const { stream, isStreaming, error: streamError } = useAIChatStream();
+
+  const [streaming, setStreaming] = useState<string | null>(null); // text of the assistant reply in flight
+  const [input, setInput] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [reading, setReading] = useState<string[]>([]);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [failedSend, setFailedSend] = useState<{ text: string } | null>(null);
+  const [handoff, setHandoff] = useState<{ module: AIModuleKey; type: TaskType; text: string } | null>(null);
+  const [overrides, setOverrides] = useState<Record<string, AnswerMap>>({});
+  const [running, setRunning] = useState<string | null>(null);
+  const [taskError, setTaskError] = useState<Record<string, string>>({});
+  const [explainFailed, setExplainFailed] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+  const bootstrapped = useRef<string | null>(null);
+
+  useEffect(() => { setStreaming(null); setFailedSend(null); setHandoff(null); setOverrides({}); setExplainFailed(null); }, [conversationId]);
+
+  // ---- thread ----
+  const items = useMemo<Item[]>(() => {
+    const out: Item[] = [];
+    for (const m of stored) if (m.role === "user" || m.role === "assistant") out.push({ kind: "message", at: +new Date(m.created_at), key: m.id, m });
+    for (const t of tasks) if (t.status !== "cancelled") out.push({ kind: "task", at: +new Date(t.created_at), key: t.id, t });
+    return out.sort((a, b) => a.at - b.at);
+  }, [stored, tasks]);
+  const activeTask = [...tasks].reverse().find((t) => t.status === "collecting" || t.status === "failed" || t.status === "running") ?? null;
+  const empty = items.length === 0 && streaming == null && !loadingMessages;
+
+  // ---- scrolling: follow new content only while the reader is at the bottom ----
+  const onScroll = () => {
+    const el = scrollRef.current; if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+    stick.current = near; setShowJump(!near);
+  };
+  const toBottom = useCallback((smooth = false) => { const el = scrollRef.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" }); }, []);
+  useEffect(() => { if (stick.current) toBottom(); }, [items.length, streaming, activeTask?.id, toBottom]);
+
+  const history = useCallback((): StreamMessage[] => stored.filter((m) => m.role === "user" || m.role === "assistant").map((m) => ({ role: m.role as "user" | "assistant", content: m.content })), [stored]);
+
+  const ensureConversation = async (firstText: string): Promise<{ id: string; created: boolean }> => {
+    if (convId) return { id: convId, created: false };
+    const c = await create.mutateAsync({ moduleType: moduleKey, title: firstText.slice(0, 60), workspaceId: effectiveWorkspaceId });
+    setLocalConvId(c.id);
+    return { id: c.id, created: true };
+  };
+  const finishNavigation = (created: boolean, id: string) => { if (created && !embedded) navigate(`${baseHref}/${moduleKey}/${id}`, { replace: true }); };
+
+  // ---- plain chat ----
+  const streamReply = async (id: string, messages: StreamMessage[], taskContext?: Record<string, unknown> | null): Promise<string> => {
+    setStreaming(""); stick.current = true;
+    let acc = "";
+    const text = await stream({
+      moduleType: moduleKey, history: messages, workspaceContext, workspaceId: effectiveWorkspaceId, userId: user?.id ?? null, conversationId: id, taskContext: taskContext ?? null,
+      onDelta: (chunk) => { acc += chunk; setStreaming(acc); },
+    });
+    if (text) await saveMessage({ conversationId: id, role: "assistant", content: text });
+    setStreaming(null);
+    return text;
+  };
+
+  const addFiles = async (files: File[]) => {
+    for (const f of files) {
+      if (attachments.length + reading.length >= MAX_FILES) { toast({ title: `You can attach up to ${MAX_FILES} files per message`, variant: "destructive" }); break; }
+      const bad = rejectReason(f); if (bad) { toast({ title: "Can't attach file", description: bad, variant: "destructive" }); continue; }
+      setReading((r) => [...r, f.name]);
+      try { const a = await readAttachment(f); setAttachments((cur) => cur.some((x) => x.id === a.id) ? cur : [...cur, a]); }
+      catch (e) { toast({ title: "Can't attach file", description: e instanceof Error ? e.message : "Unreadable file", variant: "destructive" }); }
+      finally { setReading((r) => { const i = r.indexOf(f.name); return i < 0 ? r : [...r.slice(0, i), ...r.slice(i + 1)]; }); }
+    }
+  };
+
+  const sendChat = async (text: string, atts: Attachment[] = []) => {
+    const content = packMessage(text, atts); const titleText = text || atts[0]?.name || "Attached file";
+    setFailedSend(null);
+    let created = false; let id: string;
+    try { ({ id, created } = await ensureConversation(titleText)); } catch { toast({ title: "Couldn't start chat", variant: "destructive" }); setInput(text); return; }
+    setInput(""); setAttachments([]);
+    await saveMessage({ conversationId: id, role: "user", content });
+    const reply = await streamReply(id, [...history(), { role: "user", content }]);
+    if (!reply) { setFailedSend({ text }); }
+    else if (stored.length === 0) update.mutate({ id, patch: { title: titleText.slice(0, 60) } });
+    finishNavigation(created, id);
+  };
+
+  // ---- guided tasks ----
+  const startTask = async (text: string, type: TaskType) => {
+    let created = false; let id: string;
+    try { ({ id, created } = await ensureConversation(text)); } catch { toast({ title: "Couldn't start chat", variant: "destructive" }); setInput(text); return; }
+    setInput(""); stick.current = true;
+    await saveMessage({ conversationId: id, role: "user", content: text });
+    let task: AITask;
+    try { task = await createTask.mutateAsync({ conversationId: id, workspaceId: effectiveWorkspaceId, moduleType: moduleKey, taskType: type, request: text }); }
+    catch { toast({ title: "Couldn't start the guided steps", description: "Your message was kept.", variant: "destructive" }); finishNavigation(created, id); return; }
+    // Nothing more to ask when everything the task needs is already known (saved records or the message itself).
+    const spec = TASK_SPECS[type];
+    if (spec.engine === "llm" && planNext(spec, {}, ctx, text).ready) await executeTask(task, "full", text);
+    finishNavigation(created, id);
+  };
+
+  const answersOf = (t: AITask): AnswerMap => overrides[t.id] ?? t.answers;
+
+  const explain = async (task: AITask, run: TaskRun) => {
+    setExplainFailed(null);
+    const spec = TASK_SPECS[task.task_type];
+    const used = summarizeAnswers(spec, answersOf(task), ctx).map((u) => `- ${u.label}: ${u.value} (${u.source})`).join("\n");
+    const prompt = `${run.userSummary}${used ? `\n\nMy answers:\n${used}` : ""}`;
+    const reply = await streamReply(task.conversation_id as string, [...history(), { role: "user", content: prompt }], { instructions: guardrailPreamble(), ...run.llmContext, assumptions: run.assumptions });
+    if (!reply) setExplainFailed(task.id);
+  };
+
+  const executeTask = async (task: AITask, mode: "full" | "partial", requestText?: string) => {
+    setRunning(task.id); setTaskError((e) => { const n = { ...e }; delete n[task.id]; return n; });
+    const answers = answersOf(task);
+    try {
+      await patchTask.mutateAsync({ id: task.id, conversationId: task.conversation_id, answers, status: "running", error: null });
+      const run = runTask(task.task_type, answers, ctx, requestText ?? task.original_request);
+      if (!run.ok) {
+        await patchTask.mutateAsync({ id: task.id, conversationId: task.conversation_id, status: "failed", error: run.error ?? "Could not calculate" });
+        setTaskError((e) => ({ ...e, [task.id]: run.error ?? "Could not calculate" }));
+        return;
+      }
+      await patchTask.mutateAsync({ id: task.id, conversationId: task.conversation_id, status: "done", result: { ...(run.data ?? {}), assumptions: run.assumptions, mode }, error: null });
+      // an immutable history snapshot of this evaluation; a failure here never undoes the finished result
+      const d = run.data as { kind?: string; result?: CiosResult; inputs?: CiosInputs } | undefined;
+      if (d?.kind === "cios" && d.result && d.inputs) {
+        try { await saveEvaluation.mutateAsync({ result: d.result, inputs: d.inputs, workspaceId: effectiveWorkspaceId, taskId: task.id, supersedesId: latestEvaluation.data?.id ?? null }); }
+        catch { toast({ title: "Result shown, but not saved to history", description: "It is still in this chat. Run it again to save a snapshot.", variant: "destructive" }); }
+      }
+      setRunning(null);
+      await explain({ ...task, answers }, run);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Something went wrong";
+      try { await patchTask.mutateAsync({ id: task.id, conversationId: task.conversation_id, status: "failed", error: msg }); } catch { /* answers are already stored */ }
+      setTaskError((er) => ({ ...er, [task.id]: msg }));
+    } finally { setRunning(null); }
+  };
+
+  const saveAnswers = async (t: AITask, next: AnswerMap) => {
+    setOverrides((o) => ({ ...o, [t.id]: next }));
+    try { await patchTask.mutateAsync({ id: t.id, conversationId: t.conversation_id, answers: next }); }
+    catch { toast({ title: "Couldn't save your answers", description: "They are kept on this screen; try Continue again.", variant: "destructive" }); }
+  };
+  const cancelTask = async (t: AITask) => { await patchTask.mutateAsync({ id: t.id, conversationId: t.conversation_id, status: "cancelled" }); };
+
+  // ---- entry points ----
+  const handleSend = async (override?: string, opts?: { skipHandoff?: boolean }) => {
+    const text = (override ?? input).trim();
+    const atts = override === undefined ? attachments : [];
+    if ((!text && atts.length === 0) || isStreaming || running || reading.length > 0) return;
+    if (atts.length > 0) { await sendChat(text, atts); return; } // a file goes straight to the chat: the model reads it, no guided task
+    const type = routeIntent(moduleKey, text);
+    if (type && !embedded) { await startTask(text, type); return; }
+    if (!opts?.skipHandoff && !embedded) {
+      const h = suggestHandoff(moduleKey, text);
+      if (h) { setHandoff({ module: h.module as AIModuleKey, type: h.type, text }); return; }
+    }
+    await sendChat(text);
+  };
+
+  // a request carried over from another screen (a suggestion chip or a module hand-off) starts once
+  useEffect(() => {
+    const prompt = (location.state as { initialPrompt?: string } | null)?.initialPrompt;
+    const key = `${moduleKey}|${conversationId ?? "new"}|${prompt}`;
+    if (!prompt || bootstrapped.current === key || !user) return;
+    bootstrapped.current = key;
+    navigate(location.pathname, { replace: true, state: null });
+    void handleSend(prompt, { skipHandoff: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state, user, moduleKey, conversationId]);
+
+  const openChip = (q: (typeof QUICK_ACTIONS)[number]) => {
+    if (embedded || q.module === moduleKey) void handleSend(q.prompt, { skipHandoff: true });
+    else navigate(`${baseHref}/${q.module}`, { state: { initialPrompt: q.prompt } });
+  };
+
+  const copyMsg = async (id: string, content: string) => { await navigator.clipboard.writeText(content); setCopied(id); setTimeout(() => setCopied(null), 1500); };
+  const fileProps = embedded ? {} : { attachments, reading, onFiles: (f: File[]) => void addFiles(f), onRemoveAttachment: (id: string) => setAttachments((a) => a.filter((x) => x.id !== id)) };
+  const retryLast = () => { if (failedSend) { const t = failedSend.text; void (async () => { setFailedSend(null); const id = convId; if (!id) return; const reply = await streamReply(id, history()); if (!reply) setFailedSend({ text: t }); })(); } };
+
+  const hasWorkspace = !!effectiveWorkspaceId;
+  const memoryActive = !!(memory?.memory_summary || memory?.startup_name || memory?.startup_stage);
+  const chips = useMemo(() => {
+    const group = workspaceModuleOf(moduleKey).id;
+    const own = moduleKey === "mentor" ? QUICK_ACTIONS : QUICK_ACTIONS.filter((q) => workspaceModuleOf(q.module).id === group);
+    return { actions: own, prompts: mod.suggestions.slice(0, 3) };
+  }, [moduleKey, mod.suggestions]);
+
+  const handoffModule = handoff ? getModule(handoff.module) : null;
+
+  return (
+    <div className="flex flex-col h-full min-h-0 min-w-0">
+      <div ref={scrollRef} onScroll={onScroll} className="flex-1 min-h-0 overflow-y-auto overscroll-contain" role="log" aria-live="polite" aria-label="Conversation">
+        <div className={cn("mx-auto w-full max-w-[860px] px-4 sm:px-6", empty ? "min-h-full flex flex-col justify-center py-10" : "py-6 space-y-6")}>
+          {loadingMessages && convId && items.length === 0 && <div className="flex justify-center py-16" aria-busy="true"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /><span className="sr-only">Loading conversation</span></div>}
+
+          {empty && (
+            <div className="text-center">
+              {moduleKey === "mentor"
+                ? <Contrive8Logo variant="full" width="clamp(180px, 40vw, 260px)" glow="medium" animated className="mb-4" label="CONTRIVER AI by CONTRIVE8" />
+                : <div className="mx-auto mb-4 h-10 w-10 rounded-md bg-primary/10 text-primary flex items-center justify-center"><ModIcon className="h-5 w-5" aria-hidden /></div>}
+              <h1 className="text-[28px] sm:text-[32px] leading-tight font-semibold tracking-tight">{moduleKey === "mentor" ? "How can CONTRIVER AI help you build today?" : mod.title}</h1>
+              <p className="mt-2 text-muted-foreground max-w-xl mx-auto text-[15px]">{moduleKey === "mentor" ? "Your AI Co-Founder for startup discovery, validation, strategy and growth." : mod.description}</p>
+              <div className="mt-6 text-left"><Composer value={input} onChange={setInput} onSend={() => handleSend()} busy={isStreaming || !!running} placeholder={mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps} /></div>
+              <div className="mt-5 flex flex-wrap justify-center gap-2" aria-label="Suggested actions">
+                {chips.actions.map((q) => <button key={q.label} type="button" onClick={() => openChip(q)} className="rounded-full border bg-card px-3.5 py-1.5 text-sm hover:bg-accent/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{q.label}</button>)}
+              </div>
+              {chips.prompts.length > 0 && (
+                <div className="mt-3 flex flex-wrap justify-center gap-2">
+                  {chips.prompts.map((p) => <button key={p} type="button" onClick={() => void handleSend(p)} className="rounded-full px-3 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{p}</button>)}
+                </div>
+              )}
+              {moduleKey === "market" && !embedded && <CiosHistoryPanel workspaceId={effectiveWorkspaceId} startupName={workspaceLabel} />}
+            </div>
+          )}
+
+          {items.map((it) => {
+            if (it.kind === "task") {
+              const t = it.t; const spec = TASK_SPECS[t.task_type];
+              if (t.status === "done") return <TaskResultCard key={it.key} task={{ ...t, answers: answersOf(t) }} ctx={ctx} />;
+              return (
+                <QuestionCard key={it.key} spec={spec} answers={answersOf(t)} ctx={ctx} request={t.original_request} running={running === t.id || t.status === "running"}
+                  error={taskError[t.id] ?? (t.status === "failed" ? t.error : null)} onAnswers={(a) => saveAnswers(t, a)}
+                  onRun={(mode) => executeTask({ ...t, answers: answersOf(t) }, mode)} onRetry={() => executeTask({ ...t, answers: answersOf(t) }, "full")} onCancel={() => cancelTask(t)} />
+              );
+            }
+            const m = it.m;
+            return m.role === "user" ? (
+              <UserBubble key={it.key} content={m.content} />
+            ) : (
+              <div key={it.key} className="group flex gap-3">
+                <div className="mt-1 h-7 w-7 shrink-0 rounded-full bg-primary/10 text-primary flex items-center justify-center"><BrainCircuit className="h-3.5 w-3.5" aria-hidden /></div>
+                <div className="min-w-0 flex-1 text-[15px]"><Markdown>{m.content}</Markdown>
+                  <button type="button" onClick={() => copyMsg(m.id, m.content)} className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    {copied === m.id ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}{copied === m.id ? "Copied" : "Copy"}</button></div>
+              </div>
+            );
+          })}
+
+          {streaming != null && (
+            <div className="flex gap-3" aria-busy="true">
+              <div className="mt-1 h-7 w-7 shrink-0 rounded-full bg-primary/10 text-primary flex items-center justify-center"><BrainCircuit className="h-3.5 w-3.5" aria-hidden /></div>
+              <div className="min-w-0 flex-1 text-[15px]">{streaming ? <Markdown>{streaming}</Markdown> : <span className="inline-flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" />Thinking…</span>}</div>
+            </div>
+          )}
+
+          {(failedSend || explainFailed) && streaming == null && (
+            <div role="alert" className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+              <AlertCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" aria-hidden />
+              <div className="flex-1"><p>{streamError ?? "The reply could not be completed."}</p><p className="text-xs text-muted-foreground">{explainFailed ? "Your results above are saved." : "Your message was saved."}</p></div>
+              <Button size="sm" variant="outline" onClick={() => { if (explainFailed) { const t = tasks.find((x) => x.id === explainFailed); if (t) { const run = runTask(t.task_type, answersOf(t), ctx, t.original_request); void explain(t, run); } } else retryLast(); }}><RotateCcw className="h-3.5 w-3.5 mr-1" />Retry</Button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {showJump && !empty && (
+        <div className="relative"><Button size="icon" variant="outline" aria-label="Jump to latest message" onClick={() => { stick.current = true; toBottom(true); setShowJump(false); }} className="absolute -top-12 left-1/2 -translate-x-1/2 h-8 w-8 rounded-full shadow"><ArrowDown className="h-4 w-4" /></Button></div>
+      )}
+
+      {!empty && (
+        <div className="shrink-0 border-t bg-background">
+          <div className="mx-auto w-full max-w-[860px] px-4 sm:px-6 py-3">
+            {handoff && handoffModule && (
+              <div role="status" className="mb-2 flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm">
+                <BrainCircuit className="h-4 w-4 text-primary" aria-hidden /><span className="flex-1 min-w-0">This looks like a {TYPE_LABEL[handoff.type]}. Open it in {handoffModule.title}?</span>
+                <Button size="sm" onClick={() => { const h = handoff; setHandoff(null); setInput(""); navigate(`${baseHref}/${h.module}`, { state: { initialPrompt: h.text } }); }}>Open there</Button>
+                <Button size="sm" variant="ghost" onClick={() => { const h = handoff; setHandoff(null); void handleSend(h.text, { skipHandoff: true }); }}>Answer here</Button>
+                <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Dismiss" onClick={() => setHandoff(null)}><X className="h-3.5 w-3.5" /></Button>
+              </div>
+            )}
+            <Composer value={input} onChange={setInput} onSend={() => handleSend()} busy={isStreaming || !!running} placeholder={activeTask ? "Answer above, or ask something else…" : mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps}>
+              <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-muted-foreground"><ModIcon className="h-3 w-3" aria-hidden />{mod.title}</span>
+                <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5", hasWorkspace ? "border-success/30 bg-success/10 text-success " : "text-muted-foreground")}>{hasWorkspace ? `Startup: ${workspaceLabel ?? "active"}` : "General mode"}</span>
+                {memoryActive && <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-primary" title={memory?.memory_summary ?? undefined}>Memory on</span>}
+                {ctx.ciosSummary && <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-muted-foreground">Using your latest CIOS result</span>}
+                <AiQuotaNotice feature="ai-chat" />
+              </div>
+            </Composer>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+/** A sent message: the user's words, plus a chip per attached file (the file text itself is never shown). */
+function UserBubble({ content }: { content: string }) {
+  const { text, files } = unpackMessage(content);
+  return (
+    <div className="flex flex-col items-end gap-1.5">
+      {files.map((f, i) => (
+        <div key={`${f.name}-${i}`} className="flex max-w-[85%] items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs">
+          <FileText className="h-4 w-4 shrink-0 text-primary" aria-hidden /><span className="truncate font-medium">{f.name}</span>
+          {f.truncated && <span className="shrink-0 text-muted-foreground">trimmed</span>}
+        </div>
+      ))}
+      {text && <div className="max-w-[85%] rounded-lg rounded-br-lg bg-secondary px-4 py-2.5 text-[15px] whitespace-pre-wrap break-words">{text}</div>}
+    </div>
+  );
+}

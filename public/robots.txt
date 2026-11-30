@@ -1,0 +1,12 @@
+# Public marketing, legal and shared-content pages may be indexed; the signed-in app and admin area may not.
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /admin
+Disallow: /onboarding
+Disallow: /complete-profile
+Disallow: /auth
+Disallow: /unauthorized
+Disallow: /share/
+
+# Sitemap: https://YOUR-DOMAIN/sitemap.xml   (add once the production domain is final)

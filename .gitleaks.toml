@@ -1,0 +1,17 @@
+# Gitleaks configuration: the default ruleset plus project allow-lists.
+title = "CONTRIVE8 gitleaks config"
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public / placeholder values that are meant to be in the repository"
+paths = [
+  '''(^|/)\.env\.example$''',
+  '''package-lock\.json$''',
+  '''bun\.lockb?$''',
+  '''src/lib/sentryScrub\.test\.ts$''',          # deliberately fake tokens that prove the scrubber removes them
+]
+# The Supabase *anon* (publishable) key is public by design and is bundled into the browser build.
+regexes = [
+  '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imhn[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+''',
+]

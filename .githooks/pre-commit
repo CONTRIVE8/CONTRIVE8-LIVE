@@ -1,0 +1,6 @@
+#!/bin/sh
+# Blocks a commit that contains a secret. Enable once per clone:  git config core.hooksPath .githooks
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --redact --config .gitleaks.toml || { echo "Commit blocked: gitleaks found a possible secret."; exit 1; }
+fi
+node scripts/secret-scan.mjs --staged || { echo "Commit blocked: possible secret in staged files (see above). If it is a false positive, edit scripts/secret-scan.mjs or .gitleaks.toml."; exit 1; }
