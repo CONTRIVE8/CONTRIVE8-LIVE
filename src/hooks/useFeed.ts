@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type InfiniteData, type QueryClient, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { dedupeById, ExposureQueue, type ExposureEvent, type FeedCursor, type FeedKind, type FeedPage, NEW_POLL_MS, PAGE_SIZE, shouldRefreshOnReturn, shuffled, SHUFFLE_PAGES, STALE_MS } from "@/lib/feedRules";
+import { dedupeById, ExposureQueue, type ExposureEvent, type FeedCursor, type FeedKind, type FeedPage, NEW_POLL_MS, PAGE_SIZE, shouldRefreshOnReturn, shuffled, SHUFFLE_PAGES, SHUFFLE_REQUESTS, shuffleLimit, STALE_MS } from "@/lib/feedRules";
 import { devWarn } from "@/lib/logger";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -53,8 +53,8 @@ export function useFeed<T extends { id: string }>(kind: FeedKind, opts: { catego
     setShuffling(true);
     try {
       const pool: T[] = []; let cursor: FeedCursor | null = null; let first: FeedPage<T> | null = null; let last: FeedPage<T> | null = null;
-      for (let i = 0; i < SHUFFLE_PAGES[kind]; i++) {
-        const { data, error } = await db.rpc("feed_page", { _kind: kind, _limit: PAGE_SIZE[kind], _cursor: cursor, _category: opts.category && opts.category !== "all" ? opts.category : null, _creator: opts.creator ?? null });
+      for (let i = 0; i < SHUFFLE_REQUESTS; i++) {
+        const { data, error } = await db.rpc("feed_page", { _kind: kind, _limit: shuffleLimit(kind), _cursor: cursor, _category: opts.category && opts.category !== "all" ? opts.category : null, _creator: opts.creator ?? null });
         if (error) throw error;
         const page = data as FeedPage<T>;
         first ??= page; last = page; pool.push(...page.items);

@@ -109,3 +109,8 @@ function secureRandom(): number {
 
 /** How many ranked pages a Refresh draws from before shuffling, so the result is a different MIX and not only a different order. */
 export const SHUFFLE_PAGES: Record<FeedKind, number> = { home: 4, shorts: 5 };
+
+/** The Refresh pool is fetched in at most this many feed_page calls (bigger pages, fewer round trips). */
+export const SHUFFLE_REQUESTS = 2;
+/** Per-call limit used by the Refresh button: same total pool as before (PAGE_SIZE * SHUFFLE_PAGES), split across SHUFFLE_REQUESTS calls. */
+export const shuffleLimit = (kind: FeedKind): number => Math.ceil((PAGE_SIZE[kind] * SHUFFLE_PAGES[kind]) / SHUFFLE_REQUESTS);
