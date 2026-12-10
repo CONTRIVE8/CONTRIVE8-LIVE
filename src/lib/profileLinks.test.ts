@@ -64,7 +64,7 @@ describe("the data behind those links carries the username (so the canonical add
     ["src/hooks/useNotifications.ts", /actor:profiles!notifications_actor_id_fkey\([^)]*\busername\b/, "notification actors"],
     ["src/hooks/useGroup.ts", /select\("id, full_name, username, avatar_url/, "group members"],
     ["src/hooks/useSearch.ts", /select\("id, full_name, username,/, "people search results"],
-    ["src/hooks/useTalents.ts", /select\("id, full_name, username,/, "talents"],
+    ["src/hooks/useTalents.ts", /profile:profiles\(id, full_name, username,/, "talents"],
   ];
   for (const [file, rx, what] of SELECTS) it(`${what}: ${file} fetches the username`, () => expect(readFileSync(file, "utf8")).toMatch(rx));
 });

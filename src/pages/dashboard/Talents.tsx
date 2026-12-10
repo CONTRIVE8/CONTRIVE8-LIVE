@@ -356,6 +356,7 @@ export default function Talents() {
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
           ) : talents.length > 0 ? (
+            <>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {talents.map((talent, index) => (
                 <motion.div
@@ -462,6 +463,7 @@ export default function Talents() {
                 </Button>
               </div>
             )}
+            </>
           ) : (
             <motion.div
               initial={{ opacity: 0 }}
@@ -533,22 +535,6 @@ export default function Talents() {
                 </motion.div>
               ))}
             </div>
-            {hasNextPage && (
-              <div className="flex justify-center pt-2">
-                <Button type="button" variant="outline" size="sm"
-                        onClick={() => void fetchNextPage()}
-                        disabled={isFetchingNextPage}>
-                  {isFetchingNextPage ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                      Loading talents...
-                    </>
-                  ) : (
-                    "Load more talents"
-                  )}
-                </Button>
-              </div>
-            )}
           ) : (
             <div className="text-center py-12">
               <Star className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
