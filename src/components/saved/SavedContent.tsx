@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Bookmark, Check, FolderPlus, ImageIcon, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Bookmark, Check, FolderPlus, ImageIcon, Loader2, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,7 +24,11 @@ export function SavedContent({ embedded = false }: { embedded?: boolean }) {
   const [open, setOpen] = useState<null | "manage" | "add">(null);
   const [activeCol, setActiveCol] = useState<string | null>(null);
 
-  const all = useMemo(() => items.data?.items ?? [], [items.data]);
+  const all = useMemo(
+    () => (items.data?.pages ?? []).flatMap((p) => p.items),
+    [items.data]
+  );
+  const hasAnyUnavailable = (items.data?.pages ?? []).some((p) => p.unavailable > 0);
   const collections = cols.data ?? [];
   const collection = collections.find((c) => c.id === activeCol) ?? null;
   const visible = useMemo(() => {
@@ -56,7 +60,7 @@ export function SavedContent({ embedded = false }: { embedded?: boolean }) {
         </div>
       )}
 
-      {items.isLoading || cols.isLoading ? (
+      {(items.isLoading && !items.data) || cols.isLoading ? (
         <div className="grid grid-cols-3 gap-0.5 sm:gap-1">{Array.from({ length: 9 }, (_, i) => <Skeleton key={i} className="aspect-[3/4] rounded-none" />)}</div>
       ) : items.isError ? (
         <p className="py-10 text-center text-sm text-destructive">Couldn't load your saved items. <button className="underline" onClick={() => items.refetch()}>Retry</button></p>
@@ -68,7 +72,7 @@ export function SavedContent({ embedded = false }: { embedded?: boolean }) {
             <h2 className="text-sm font-semibold">{collection ? `${visible.length} ${visible.length === 1 ? "item" : "items"}` : "Reels and posts"}</h2>
             {visible.length > 0 && <button type="button" className="text-sm font-semibold text-primary" onClick={() => (manage ? stopManage() : setManage(true))}>{manage ? "Done" : "Manage"}</button>}
           </div>
-          {items.data && items.data.unavailable > 0 && <p className="pb-2 text-xs text-muted-foreground">{items.data.unavailable} saved {items.data.unavailable === 1 ? "item is" : "items are"} no longer available.</p>}
+          {hasAnyUnavailable && <p className="pb-2 text-xs text-muted-foreground">Some saved items may no longer be available.</p>}
           {visible.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-14 text-center"><Bookmark className="h-10 w-10 text-muted-foreground" />
               <p className="font-semibold">{collection ? "Nothing in this collection yet" : filter === "all" ? "Nothing saved yet" : `No saved ${filter}`}</p>
@@ -79,6 +83,19 @@ export function SavedContent({ embedded = false }: { embedded?: boolean }) {
             <ul className="grid grid-cols-3 gap-0.5 sm:gap-1" aria-label="Saved items">
               {visible.map((it) => <Tile key={it.savedId} item={it} manage={manage} selected={picked.includes(it.savedId)} onToggle={() => toggle(it.savedId)} />)}
             </ul>
+          )}
+          {items.hasNextPage && !collection && (
+            <div className="flex justify-center pt-3">
+              <Button type="button" variant="outline" size="sm"
+                      onClick={() => void items.fetchNextPage()}
+                      disabled={items.isFetchingNextPage}>
+                {items.isFetchingNextPage ? (
+                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Loading saved items...</>
+                ) : (
+                  "Load more saved items"
+                )}
+              </Button>
+            </div>
           )}
         </>
       )}
