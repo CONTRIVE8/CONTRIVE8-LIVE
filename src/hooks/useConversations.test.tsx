@@ -10,7 +10,6 @@ type Row = Record<string, unknown>;
 const h = vi.hoisted(() => ({
   tables: { conversations: [] as Row[], conversation_participants: [] as Row[], messages: [] as Row[], profiles: [] as Row[] },
   rpc: vi.fn(),
-  listRpc: vi.fn(),
   inserts: [] as { table: string; rows: unknown }[],
   channels: [] as { name: string; handlers: (() => void)[]; removed: boolean }[],
   participantQueries: 0,
@@ -55,7 +54,7 @@ vi.mock("@/integrations/supabase/client", () => ({
       return api;
     },
     removeChannel: (api: { __ch: { removed: boolean } }) => { api.__ch.removed = true; },
-    rpc: (name: string, ...a: unknown[]) => (name === "conversation_list" ? h.listRpc(name, ...a) : h.rpc(name, ...a)),
+    rpc: (...a: unknown[]) => h.rpc(...a),
   },
 }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "me" } }) }));
@@ -70,33 +69,8 @@ const setup = () => {
 };
 const settle = async (ms = 30) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 
-// Stand-in for the server's conversation_list(): same output shape, built from the fake tables.
-// The SQL itself is verified against the real database, not here.
-function fakeConversationList() {
-  const items = h.tables.conversation_participants
-    .filter((m) => m.user_id === "me")
-    .map((m) => {
-      const conv = h.tables.conversations.find((c) => c.id === m.conversation_id) as Row;
-      const msgs = h.tables.messages
-        .filter((x) => x.conversation_id === conv.id)
-        .sort((a, b) => compare(b.created_at, a.created_at));
-      const last = msgs[0];
-      return {
-        ...conv,
-        is_accepted: m.is_accepted,
-        participants: h.tables.conversation_participants
-          .filter((p) => p.conversation_id === conv.id && p.user_id !== "me")
-          .map((p) => h.tables.profiles.find((x) => x.id === p.user_id))
-          .filter(Boolean),
-        last_message: last ? { ...last, sender: { id: last.sender_id, full_name: null, username: null, avatar_url: null } } : null,
-        unread_count: msgs.filter((x) => x.sender_id !== "me" && !x.is_deleted && (!m.last_read_at || String(x.created_at) > String(m.last_read_at))).length,
-      };
-    });
-  return { items, total: items.length, limit: 100, offset: 0, has_more: false };
-}
-
 beforeEach(() => {
-  h.rpc.mockReset(); h.listRpc.mockReset(); h.listRpc.mockImplementation(async () => ({ data: fakeConversationList(), error: null }));
+  h.rpc.mockReset();
   h.inserts = []; h.channels = []; h.participantQueries = 0;
   h.tables.profiles = [profile("bz", "BuildZero"), profile("cy", "Cy")];
   h.tables.conversations = [
@@ -217,11 +191,11 @@ describe("useConversations - realtime", () => {
   it("a burst of events refreshes the list once, and never adds an entry", async () => {
     const { result } = setup();
     await settle();
-    const before = h.listRpc.mock.calls.length;
+    const before = h.participantQueries;
     h.tables.messages.push({ id: "m9", conversation_id: "c-cy", sender_id: "cy", content: "second", created_at: "2026-10-11T10:00:00Z", is_deleted: false });
     await act(async () => { h.channels[0].handlers.forEach((cb) => { for (let i = 0; i < 5; i++) cb(); }); await new Promise((r) => setTimeout(r, 400)); });
-    // the whole burst triggers exactly one conversation_list call
-    expect(h.listRpc.mock.calls.length - before).toBe(1);
+    // one refetch reads my memberships once, plus one participants read per conversation (3)
+    expect(h.participantQueries - before).toBe(1 + 3);
     expect(result.current.conversations).toHaveLength(3);
     expect(result.current.conversations[0].id).toBe("c-cy"); // the new message moved it to the top
     expect(result.current.conversations[0].unread_count).toBe(2);

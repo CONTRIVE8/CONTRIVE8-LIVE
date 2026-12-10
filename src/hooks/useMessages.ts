@@ -104,33 +104,77 @@ export function useConversations() {
     queryFn: async () => {
       if (!user) return [];
 
-      // One authenticated RPC replaces the former 2 + 3N request pattern.
-      // SECURITY INVOKER preserves the existing conversation and message RLS.
-      const { data, error: rpcError } = await (supabase as any).rpc(
-        "conversation_list",
-        {
-          _limit: 100,
-          _offset: 0,
-        }
+      // Get user's conversations (including whether THIS user has
+      // accepted it yet - drives the Requests tab)
+      const { data: participations, error: partError } = await supabase
+        .from("conversation_participants")
+        .select("conversation_id, is_accepted, last_read_at")
+        .eq("user_id", user.id);
+
+      if (partError) throw partError;
+      if (!participations?.length) return [];
+
+      const conversationIds = participations.map((p) => p.conversation_id);
+      const acceptedMap = new Map(participations.map((p) => [p.conversation_id, p.is_accepted]));
+      const lastReadMap = new Map(participations.map((p) => [p.conversation_id, p.last_read_at]));
+
+      // Get conversation details with participants
+      const { data: convData, error: convError } = await supabase
+        .from("conversations")
+        .select("*")
+        .in("id", conversationIds)
+        .order("updated_at", { ascending: false });
+
+      if (convError) throw convError;
+
+      // Get participants and last message for each conversation
+      const conversationsWithDetails = await Promise.all(
+        (convData || []).map(async (conv) => {
+          // Get participants (excluding current user)
+          const { data: participants } = await supabase
+            .from("conversation_participants")
+            .select(`
+              user:profiles!conversation_participants_user_id_fkey(id, full_name, username, avatar_url)
+            `)
+            .eq("conversation_id", conv.id)
+            .neq("user_id", user.id);
+
+          // Get last message
+          const { data: messages } = await supabase
+            .from("messages")
+            .select(`
+              *,
+              sender:profiles!messages_sender_id_fkey(id, full_name, username, avatar_url)
+            `)
+            .eq("conversation_id", conv.id)
+            .order("created_at", { ascending: false })
+            .limit(1);
+
+          // Unread = messages from others newer than MY read cursor. This is
+          // per-person, so one member opening a group chat no longer marks
+          // it read for everybody else. Unsent messages don't count.
+          let unreadQuery = supabase
+            .from("messages")
+            .select("*", { count: "exact", head: true })
+            .eq("conversation_id", conv.id)
+            .eq("is_deleted", false)
+            .neq("sender_id", user.id);
+          const lastRead = lastReadMap.get(conv.id);
+          if (lastRead) unreadQuery = unreadQuery.gt("created_at", lastRead);
+          const { count } = await unreadQuery;
+
+          return {
+            ...conv,
+            participants: participants?.map((p) => p.user).filter(Boolean) || [],
+            last_message: messages?.[0] || undefined,
+            unread_count: count || 0,
+            is_accepted: acceptedMap.get(conv.id) ?? true,
+          } as Conversation;
+        })
       );
 
-      if (rpcError) throw rpcError;
-
-      const payload = (data ?? {
-        items: [],
-        total: 0,
-        limit: 100,
-        offset: 0,
-        has_more: false,
-      }) as {
-        items: Conversation[];
-        total: number;
-        limit: number;
-        offset: number;
-        has_more: boolean;
-      };
-
-      return sortConversations(uniqueById((payload.items ?? []).map((c) => ({ ...c, last_message: c.last_message ?? undefined }))));
+      // newest activity first (a chat with a fresh message is never ranked by an older record's time)
+      return sortConversations(uniqueById(conversationsWithDetails));
     },
     enabled: !!user,
   });
