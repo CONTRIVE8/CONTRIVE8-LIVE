@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/hooks/useTalents", () => ({
   useTalents: () => ({ talents: h.talents, featuredTalents: h.featured, myTalentProfile: null, isLoading: false, hasTalentProfile: false,
     upsertTalentProfile: { mutateAsync: vi.fn(), mutate: vi.fn(), isPending: false }, deleteTalentProfile: { mutateAsync: vi.fn(), mutate: vi.fn(), isPending: false } }),
+  useTalent: (id: string) => ({ data: (h.talents as { id: string }[]).find(t => t.id === id) ?? null, isLoading: false }),
 }));
 vi.mock("@/hooks/useResume", () => ({ useResume: () => ({ status: "idle", error: null, clearError: vi.fn(), upload: vi.fn(), remove: vi.fn(), busy: false }), openResume: vi.fn() }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "me" }, profile: { full_name: "Me" } }) }));
