@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { useTalents } from "@/hooks/useTalents";
+import { useTalent } from "@/hooks/useTalents";
 import { useNavigateToMessage } from "@/hooks/useNavigateToMessage";
 import { ResumeButton } from "@/components/talent/ResumeButton";
 import { ConnectButton } from "@/components/connections/ConnectButton";
@@ -15,10 +15,8 @@ import { ConnectButton } from "@/components/connections/ConnectButton";
 export default function TalentProfile() {
   const { talentId } = useParams();
   const navigate = useNavigate();
-  const { talents, isLoading } = useTalents({});
+  const { data: talent, isLoading } = useTalent(talentId);
   const { navigateToMessage } = useNavigateToMessage();
-
-  const talent = talents.find(t => t.id === talentId);
 
   if (isLoading) return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
 

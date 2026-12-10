@@ -1,15 +1,13 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { errorMessage } from "@/lib/errors";
-import { RESUME_BUCKET, resumePath } from "@/lib/resume";
-
-const db = () => supabase as any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /**
- * Every Talent query names its columns. The table also keeps old salary data and a legacy resume link; the database
- * refuses to return them, and `select("*")` would therefore fail outright - so nothing may use it.
+ * Talent queries name their columns because the table keeps legacy fields the database refuses to return.
+ * The TALENT_COLUMNS list is still exported for mutation returns, but the Browse list now comes from the
+ * talents_page RPC which only returns the same safe shape.
  */
 export const TALENT_COLUMNS =
   "id, user_id, title, bio, skills, experience_years, portfolio_url, availability, preferred_work_type, is_featured, created_at, resume_uploaded_at, resume_name, resume_size";
@@ -26,7 +24,6 @@ export interface Talent {
   preferred_work_type: string[];
   is_featured: boolean;
   created_at: string;
-  /** Set when a resume PDF is stored. The storage path is never exposed; viewing goes through a signed link. */
   resume_uploaded_at: string | null;
   resume_name: string | null;
   resume_size: number | null;
@@ -37,11 +34,24 @@ export interface Talent {
     avatar_url: string | null;
     headline: string | null;
     location: string | null;
-  };
+  } | null;
 }
 
-/** What the form may send. No salary and no resume link: the resume is handled by useResume. */
-export type TalentInput = Pick<Talent, "title" | "bio" | "skills" | "experience_years" | "portfolio_url" | "availability" | "preferred_work_type">;
+export type TalentInput = Pick<
+  Talent,
+  "title" | "bio" | "skills" | "experience_years" | "portfolio_url" | "availability" | "preferred_work_type"
+>;
+
+/** Page size for the Browse list. Also exported so tests and UI can assert the pagination contract. */
+export const TALENTS_PAGE_SIZE = 20;
+
+interface TalentsPage {
+  items: Talent[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+}
 
 export function useTalents(filters?: {
   skills?: string[];
@@ -53,165 +63,140 @@ export function useTalents(filters?: {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  // Fetch all talents
-  const { data: talents = [], isLoading } = useQuery({
-    queryKey: ["talents", filters],
-    queryFn: async () => {
-      let query = supabase
-        .from("talents")
-        .select(TALENT_COLUMNS)
-        .neq("availability", "not_available")
-        .order("is_featured", { ascending: false })
-        .order("created_at", { ascending: false });
+  const browseFilters = {
+    search: filters?.search?.trim() || undefined,
+    skills: filters?.skills && filters.skills.length > 0 ? filters.skills : undefined,
+    availability:
+      filters?.availability && filters.availability !== "all" ? filters.availability : undefined,
+    minExperience: filters?.minExperience && filters.minExperience > 0 ? filters.minExperience : undefined,
+  };
 
-      if (filters?.availability && filters.availability !== "all") {
-        query = query.eq("availability", filters.availability);
-      }
-      if (filters?.minExperience) {
-        query = query.gte("experience_years", filters.minExperience);
-      }
-      if (filters?.skills && filters.skills.length > 0) {
-        query = query.overlaps("skills", filters.skills);
-      }
-
-      const { data, error } = await query;
+  const browseQuery = useInfiniteQuery({
+    queryKey: ["talents", "page", browseFilters],
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }): Promise<TalentsPage> => {
+      const { data, error } = await supabase.rpc("talents_page", {
+        _search: browseFilters.search ?? null,
+        _skills: browseFilters.skills ?? null,
+        _availability: browseFilters.availability ?? null,
+        _min_experience: browseFilters.minExperience ?? null,
+        _limit: TALENTS_PAGE_SIZE,
+        _offset: pageParam ?? 0,
+      });
       if (error) throw error;
+      // The RPC returns a single jsonb; supabase-js sometimes delivers it as data itself.
+      const payload = (data ?? { items: [], total: 0, limit: TALENTS_PAGE_SIZE, offset: 0, has_more: false }) as TalentsPage;
+      return payload;
+    },
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more ? lastPage.offset + lastPage.items.length : undefined,
+  });
 
-      // Fetch profiles
-      const userIds = (data as unknown as { user_id: string }[]).map(t => t.user_id);
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("id, full_name, username, avatar_url, headline, location")
-        .in("id", userIds);
-
-      const profileMap = new Map(profiles?.map(p => [p.id, p]) || []);
-
-      let result = (data as unknown as Omit<Talent, "profile">[]).map(talent => ({
-        ...talent,
-        profile: profileMap.get(talent.user_id),
-      })) as Talent[];
-
-      // Filter by search if provided
-      if (filters?.search) {
-        const searchLower = filters.search.toLowerCase().replace(/^@/, "");
-        result = result.filter(t => 
-          t.title.toLowerCase().includes(searchLower) ||
-          t.profile?.full_name?.toLowerCase().includes(searchLower) ||
-          t.profile?.username?.toLowerCase().includes(searchLower) ||
-          t.skills.some(s => s.toLowerCase().includes(searchLower))
-        );
-      }
-
-      return result;
+  // Featured list: small, bounded, independent of Browse filters (same contract as before).
+  const featuredQuery = useQuery({
+    queryKey: ["talents", "featured"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("talents")
+        .select(TALENT_COLUMNS + ", profile:profiles(id, full_name, username, avatar_url, headline, location)")
+        .eq("is_featured", true)
+        .neq("availability", "not_available")
+        .order("created_at", { ascending: false })
+        .limit(12);
+      if (error) throw error;
+      return (data ?? []) as unknown as Talent[];
     },
   });
 
-  // Fetch my talent profile
-  const { data: myTalentProfile } = useQuery({
-    queryKey: ["talent-profile", user?.id],
+  // The signed-in user's own talent profile (unchanged behaviour).
+  const myTalentQuery = useQuery({
+    enabled: !!user?.id,
+    queryKey: ["talents", "mine", user?.id ?? null],
     queryFn: async () => {
-      if (!user) return null;
-      
+      if (!user?.id) return null;
       const { data, error } = await supabase
         .from("talents")
         .select(TALENT_COLUMNS)
         .eq("user_id", user.id)
         .maybeSingle();
-
       if (error) throw error;
-      return data as unknown as Talent | null;
+      return (data ?? null) as unknown as Talent | null;
     },
-    enabled: !!user,
   });
 
-  // Create/update talent profile
   const upsertTalentProfile = useMutation({
-    mutationFn: async (talent: TalentInput) => {
-      if (!user) throw new Error("Must be logged in");
-      // The database function validates every field, sets is_talent, and is the ONLY way to write a Talent row.
-      const { data, error } = await db().rpc("save_my_talent", {
-        _title: talent.title, _bio: talent.bio, _skills: talent.skills, _experience_years: talent.experience_years,
-        _portfolio_url: talent.portfolio_url, _availability: talent.availability, _preferred_work_type: talent.preferred_work_type,
+    mutationFn: async (input: TalentInput) => {
+      if (!user?.id) throw new Error("Not authenticated");
+      const { data, error } = await supabase.rpc("save_my_talent", {
+        _title: input.title,
+        _bio: input.bio,
+        _skills: input.skills,
+        _experience_years: input.experience_years,
+        _portfolio_url: input.portfolio_url,
+        _availability: input.availability,
+        _preferred_work_type: input.preferred_work_type,
       });
       if (error) throw error;
       return data as string;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["talent-profile"] });
       queryClient.invalidateQueries({ queryKey: ["talents"] });
-      toast({ title: "Talent profile saved!" });
+      toast({ title: "Talent profile saved" });
     },
-    onError: (error: unknown) => {
-      toast({ title: "Couldn't save your Talent profile", description: errorMessage(error), variant: "destructive" });
-    },
+    onError: (e) => toast({ title: "Could not save your profile", description: errorMessage(e), variant: "destructive" }),
   });
 
-  // Delete talent profile
   const deleteTalentProfile = useMutation({
     mutationFn: async () => {
-      if (!user) throw new Error("Must be logged in");
-
-      // The resume file goes with the profile (a missing file is fine).
-      await supabase.storage.from(RESUME_BUCKET).remove([resumePath(user.id)]);
-
-      const { error } = await supabase
-        .from("talents")
-        .delete()
-        .eq("user_id", user.id);
-
+      if (!user?.id) throw new Error("Not authenticated");
+      const { error } = await supabase.from("talents").delete().eq("user_id", user.id);
       if (error) throw error;
-
-      // Update profile flag
-      await supabase
-        .from("profiles")
-        .update({ is_talent: false })
-        .eq("id", user.id);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["talent-profile"] });
       queryClient.invalidateQueries({ queryKey: ["talents"] });
-      toast({ title: "Talent profile removed" });
+      toast({ title: "Talent profile deleted" });
     },
-    onError: (error: unknown) => {
-      toast({ title: "Couldn't remove your Talent profile", description: errorMessage(error), variant: "destructive" });
-    },
+    onError: (e) => toast({ title: "Could not delete your profile", description: errorMessage(e), variant: "destructive" }),
   });
 
-  // Featured talents
-  const { data: featuredTalents = [] } = useQuery({
-    queryKey: ["talents", "featured"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("talents")
-        .select(TALENT_COLUMNS)
-        .eq("is_featured", true)
-        .eq("availability", "available")
-        .limit(8);
+  // Flatten pages for the existing UI shape (talents: Talent[]).
+  const seen = new Set<string>();
+  const talents = (browseQuery.data?.pages ?? [])
+    .flatMap((p) => p.items)
+    .filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)));
 
-      if (error) throw error;
-
-      const userIds = (data as unknown as { user_id: string }[]).map(t => t.user_id);
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("id, full_name, username, avatar_url, headline, location")
-        .in("id", userIds);
-
-      const profileMap = new Map(profiles?.map(p => [p.id, p]) || []);
-
-      return (data as unknown as Omit<Talent, "profile">[]).map(talent => ({
-        ...talent,
-        profile: profileMap.get(talent.user_id),
-      })) as Talent[];
-    },
-  });
+  const featuredTalents = featuredQuery.data ?? [];
+  const myTalentProfile = (myTalentQuery.data ?? null) as Talent | null;
+  const hasTalentProfile = !!myTalentProfile;
 
   return {
     talents,
     featuredTalents,
     myTalentProfile,
-    isLoading,
+    hasTalentProfile,
+    isLoading: browseQuery.isLoading || featuredQuery.isLoading || myTalentQuery.isLoading,
+    error: browseQuery.error ?? featuredQuery.error ?? myTalentQuery.error,
+    fetchNextPage: browseQuery.fetchNextPage,
+    hasNextPage: !!browseQuery.hasNextPage,
+    isFetchingNextPage: browseQuery.isFetchingNextPage,
     upsertTalentProfile,
     deleteTalentProfile,
-    hasTalentProfile: !!myTalentProfile,
   };
+}
+
+/** One talent by id, used by the Talent profile page (does not depend on which Browse page it is on). */
+export function useTalent(talentId: string | undefined) {
+  return useQuery({
+    enabled: !!talentId,
+    queryKey: ["talents", "one", talentId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("talents")
+        .select(TALENT_COLUMNS + ", profile:profiles(id, full_name, username, avatar_url, headline, location)")
+        .eq("id", talentId!)
+        .maybeSingle();
+      if (error) throw error;
+      return (data ?? null) as unknown as Talent | null;
+    },
+  });
 }

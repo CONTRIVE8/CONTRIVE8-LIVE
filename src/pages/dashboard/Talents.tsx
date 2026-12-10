@@ -89,11 +89,14 @@ export default function Talents() {
   // A resume chosen while creating a NEW profile (nothing to attach it to yet): uploaded right after the first save.
   const [stagedResume, setStagedResume] = useState<File | null>(null);
 
-  const { 
-    talents, 
+  const {
+    talents,
     featuredTalents,
     myTalentProfile,
-    isLoading, 
+    isLoading,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
     upsertTalentProfile,
     deleteTalentProfile,
     hasTalentProfile,
@@ -443,6 +446,22 @@ export default function Talents() {
                 </motion.div>
               ))}
             </div>
+            {hasNextPage && (
+              <div className="flex justify-center pt-2">
+                <Button type="button" variant="outline" size="sm"
+                        onClick={() => void fetchNextPage()}
+                        disabled={isFetchingNextPage}>
+                  {isFetchingNextPage ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      Loading talents...
+                    </>
+                  ) : (
+                    "Load more talents"
+                  )}
+                </Button>
+              </div>
+            )}
           ) : (
             <motion.div
               initial={{ opacity: 0 }}
@@ -514,6 +533,22 @@ export default function Talents() {
                 </motion.div>
               ))}
             </div>
+            {hasNextPage && (
+              <div className="flex justify-center pt-2">
+                <Button type="button" variant="outline" size="sm"
+                        onClick={() => void fetchNextPage()}
+                        disabled={isFetchingNextPage}>
+                  {isFetchingNextPage ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      Loading talents...
+                    </>
+                  ) : (
+                    "Load more talents"
+                  )}
+                </Button>
+              </div>
+            )}
           ) : (
             <div className="text-center py-12">
               <Star className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
