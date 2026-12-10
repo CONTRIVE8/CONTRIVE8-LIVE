@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -22,84 +22,98 @@ export interface Comment {
   is_liked?: boolean;
 }
 
+/** Top-level comments loaded per page. Replies for a page are fetched in ONE batched query (no N+1). */
+export const COMMENTS_PAGE_SIZE = 20;
+
+type CommentCursor = { at: string; id: string } | null;
+interface CommentPage { items: Comment[]; next: CommentCursor }
+
+const COMMENT_SELECT = `
+          *,
+          author:profiles!comments_user_id_fkey(id, full_name, username, avatar_url, headline)
+        `;
+
 export function useComments(targetType: "post" | "short", targetId: string) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
 
-  const { data: comments, isLoading, error, refetch } = useQuery({
+  const query = useInfiniteQuery({
     queryKey: ["comments", targetType, targetId],
-    queryFn: async () => {
-      const { data, error } = await supabase
+    initialPageParam: null as CommentCursor,
+    queryFn: async ({ pageParam }): Promise<CommentPage> => {
+      let q = supabase
         .from("comments")
-        .select(`
-          *,
-          author:profiles!comments_user_id_fkey(id, full_name, username, avatar_url, headline)
-        `)
+        .select(COMMENT_SELECT)
         .eq("target_type", targetType)
         .eq("target_id", targetId)
-        .is("parent_id", null)
-        .order("created_at", { ascending: false });
+        .is("parent_id", null);
+      if (pageParam) {
+        q = q.or(`created_at.lt.${pageParam.at},and(created_at.eq.${pageParam.at},id.lt.${pageParam.id})`);
+      }
+      const { data, error } = await q
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(COMMENTS_PAGE_SIZE + 1);
 
       if (error) throw error;
 
-      // Fetch replies for each comment
-      const commentsWithReplies = await Promise.all(
-        (data || []).map(async (comment) => {
-          const { data: replies } = await supabase
-            .from("comments")
-            .select(`
-              *,
-              author:profiles!comments_user_id_fkey(id, full_name, username, avatar_url, headline)
-            `)
-            .eq("parent_id", comment.id)
-            .order("created_at", { ascending: true });
+      const rows = data || [];
+      const hasMore = rows.length > COMMENTS_PAGE_SIZE;
+      const parents = hasMore ? rows.slice(0, COMMENTS_PAGE_SIZE) : rows;
+      const parentIds = parents.map((c) => c.id);
 
-          return {
-            ...comment,
-            replies: replies || [],
-          };
-        })
-      );
+      let replies: typeof rows = [];
+      if (parentIds.length > 0) {
+        const { data: replyRows } = await supabase
+          .from("comments")
+          .select(COMMENT_SELECT)
+          .in("parent_id", parentIds)
+          .order("created_at", { ascending: true });
+        replies = replyRows || [];
+      }
 
-      // Check which comments user has liked
-      if (user) {
-        const allCommentIds = [
-          ...commentsWithReplies.map((c) => c.id),
-          ...commentsWithReplies.flatMap((c) => c.replies?.map((r) => r.id) || []),
-        ];
+      const repliesByParent = new Map<string, typeof rows>();
+      for (const r of replies) {
+        const key = r.parent_id as string;
+        const list = repliesByParent.get(key);
+        if (list) list.push(r);
+        else repliesByParent.set(key, [r]);
+      }
 
+      let likedIds = new Set<string>();
+      if (user && parentIds.length > 0) {
+        const allCommentIds = [...parentIds, ...replies.map((r) => r.id)];
         const { data: likes } = await supabase
           .from("likes")
           .select("target_id")
           .eq("user_id", user.id)
           .eq("target_type", "comment")
           .in("target_id", allCommentIds);
-
-        const likedIds = new Set(likes?.map((l) => l.target_id) || []);
-
-        return commentsWithReplies.map((comment) => ({
-          ...comment,
-          target_type: comment.target_type as "post" | "short",
-          is_liked: likedIds.has(comment.id),
-          replies: comment.replies?.map((reply) => ({
-            ...reply,
-            target_type: reply.target_type as "post" | "short",
-            is_liked: likedIds.has(reply.id),
-          })),
-        })) as Comment[];
+        likedIds = new Set(likes?.map((l) => l.target_id) || []);
       }
 
-      return commentsWithReplies.map((c) => ({
-        ...c,
-        target_type: c.target_type as "post" | "short",
-        replies: c.replies?.map((r) => ({
-          ...r,
-          target_type: r.target_type as "post" | "short",
+      const items = parents.map((comment) => ({
+        ...comment,
+        target_type: comment.target_type as "post" | "short",
+        is_liked: user ? likedIds.has(comment.id) : undefined,
+        replies: (repliesByParent.get(comment.id) || []).map((reply) => ({
+          ...reply,
+          target_type: reply.target_type as "post" | "short",
+          is_liked: user ? likedIds.has(reply.id) : undefined,
         })),
       })) as Comment[];
+
+      const last = parents[parents.length - 1];
+      return { items, next: hasMore && last ? { at: last.created_at, id: last.id } : null };
     },
+    getNextPageParam: (lastPage) => lastPage.next ?? undefined,
     enabled: !!targetId,
   });
+
+  const seen = new Set<string>();
+  const comments = (query.data?.pages ?? [])
+    .flatMap((p) => p.items)
+    .filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true)));
 
   const addComment = useMutation({
     mutationFn: async ({
@@ -127,7 +141,6 @@ export function useComments(targetType: "post" | "short", targetId: string) {
 
       if (error) throw error;
 
-      // Create notification if ownerId is provided
       if (ownerId && ownerId !== user.id) {
         await supabase.from("notifications").insert({
           user_id: ownerId,
@@ -172,10 +185,13 @@ export function useComments(targetType: "post" | "short", targetId: string) {
   });
 
   return {
-    comments: comments || [],
-    isLoading,
-    error,
-    refetch,
+    comments,
+    isLoading: query.isLoading,
+    error: query.error,
+    refetch: query.refetch,
+    fetchNextPage: query.fetchNextPage,
+    hasNextPage: !!query.hasNextPage,
+    isFetchingNextPage: query.isFetchingNextPage,
     addComment,
     deleteComment,
   };

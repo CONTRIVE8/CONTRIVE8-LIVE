@@ -24,7 +24,15 @@ interface CommentSectionProps {
 
 export function CommentSection({ targetType, targetId, ownerId }: CommentSectionProps) {
   const { user } = useAuth();
-  const { comments, isLoading, addComment, deleteComment } = useComments(targetType, targetId);
+  const {
+    comments,
+    isLoading,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    addComment,
+    deleteComment,
+  } = useComments(targetType, targetId);
   const { toggleLike } = useLike();
   const [newComment, setNewComment] = useState("");
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
@@ -252,6 +260,28 @@ export function CommentSection({ targetType, targetId, ownerId }: CommentSection
           ))
         )}
       </div>
+
+      {/* Top-level comment pagination */}
+      {hasNextPage && (
+        <div className="flex justify-center pt-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void fetchNextPage()}
+            disabled={isFetchingNextPage}
+          >
+            {isFetchingNextPage ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Loading comments...
+              </>
+            ) : (
+              "Load more comments"
+            )}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
