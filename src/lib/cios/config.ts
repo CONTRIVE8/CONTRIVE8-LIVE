@@ -6,6 +6,10 @@ import type { FrameworkDefinition } from "./frameworks";
 
 export interface CustomerTable { thresholds: number[]; rows: Record<string, (number | null)[]>; belowFirst?: number }
 export interface CiosConfig {
+  pilot?: boolean;
+  /** Supplied by the review layer, never by founder answers or AI extraction. */
+  reviewRecord?: import("./pilotEvidence").ReviewRecord;
+  pilotReview?: import("./pilot").PilotReview;
   /** GAP-02: bands that turn annual loss (Rs), annual hours lost, and productivity loss (Rs) into 0-100 scores */
   impactBands?: { financial?: Band[]; time?: Band[]; productivity?: Band[] };
   /** GAP-01: node ids and weights (adding to 1) that make up the Problem dimension, e.g. [["pain", 0.6], ["frequency", 0.4]] */

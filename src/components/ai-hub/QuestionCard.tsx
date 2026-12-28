@@ -1,3 +1,6 @@
+import {extractSuggestions} from "@/lib/questioning/pilot";
+import {CiosEvidence} from "./CiosEvidence";
+import {validItem} from "@/lib/cios/pilotEvidence";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowLeft, ArrowRight, Check, Loader2, Pencil, RotateCcw, SkipForward, BrainCircuit } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,6 +15,7 @@ import { OTHER_ID, allowsOther, describeAnswer, hasAnyAnswer, hasValue, optionsF
 import type { Answer, AnswerMap, FieldSpec, TaskContext, TaskSpec } from "@/lib/questioning/types";
 
 interface Props {
+  suggest?:(story:string)=>Promise<string>;
   spec: TaskSpec; answers: AnswerMap; ctx: TaskContext; request: string;
   /** called when the person moves on, so answers are saved and can be resumed later */
   onAnswers: (a: AnswerMap) => void | Promise<void>;
@@ -20,7 +24,9 @@ interface Props {
 }
 
 /** One reusable card for every module: shows the next relevant questions, with selectable options and a custom answer, never a fixed form. */
-export function QuestionCard({ spec, answers, ctx, request, onAnswers, onRun, running, error, onRetry, onCancel }: Props) {
+export function QuestionCard({ suggest,spec, answers, ctx, request, onAnswers, onRun, running, error, onRetry, onCancel }: Props) {
+  const [suggestions,setSuggestions]=useState<Record<string,string>>({});
+  const [thinking,setThinking]=useState(false);
   const known = useMemo(() => withKnownAnswers(spec, answers, ctx, request), [spec, answers, ctx, request]);
   const plan = useMemo(() => planNext(spec, answers, ctx, request), [spec, answers, ctx, request]);
   const [viewStep, setViewStep] = useState<string | null>(null);
@@ -51,6 +57,7 @@ export function QuestionCard({ spec, answers, ctx, request, onAnswers, onRun, ru
       const a = cur ?? kept;
       if (!a || (!hasValue(a) && !a.skipped)) { if (f.required) errs[f.id] = "This question is needed for the result."; else next[f.id] = { source: "user", skipped: true }; continue; }
       if (a.skipped) { if (f.required) errs[f.id] = "This question is needed for the result."; else next[f.id] = a; continue; }
+      if(a.portfolio?.items.some(i=>!validItem(i)||i.date>new Date().toISOString().slice(0,10))){errs[f.id]="Complete each evidence record with a valid collection date, or remove it.";continue;}
       const e = validateAnswer(f, a);
       if (e) errs[f.id] = e; else next[f.id] = a.source === "user" ? a : { ...a };
     }
@@ -75,7 +82,7 @@ export function QuestionCard({ spec, answers, ctx, request, onAnswers, onRun, ru
   };
 
   const prevStep = () => { const i = stepIndex - 1; if (i >= 0) setViewStep(spec.steps[i].id); };
-  const canPartial = hasAnyAnswer(spec, answers, ctx, request) && plan.ready;
+  const canPartial = (!suggest || (spec.steps[0].id!=="quick0" && !Object.keys(draft).length)) && hasAnyAnswer(spec, answers, ctx, request) && plan.ready;
   const hasRequiredHere = fields.some((f) => f.required);
   const stepsMeta = plan.steps;
   const doneCount = stepsMeta.filter((s) => s.done).length;
@@ -112,6 +119,15 @@ export function QuestionCard({ spec, answers, ctx, request, onAnswers, onRun, ru
             {onRetry && <Button size="sm" variant="outline" onClick={onRetry} disabled={running}><RotateCcw className="h-3.5 w-3.5 mr-1" />Retry</Button>}
           </div>
         )}
+        {suggest && !review && (stepId==="basics"||stepId==="quick3") && merged.problemStory?.text && <div className="space-y-2 text-sm">
+          {["customer","beneficiary","payer"].some(k=>!hasValue(merged[k]))&&<Button type="button" variant="outline" size="sm" disabled={thinking} onClick={async()=>{
+            setThinking(true);const story=merged.problemStory.text!.slice(0,3000);
+            try {const next=extractSuggestions(await suggest(story),story,merged);setSuggestions(next);setNotice(Object.keys(next).length?"Check these excerpts before using them.":"I could not identify the missing roles. Who chooses, benefits and pays?");}
+            catch{setNotice("AI suggestions unavailable. You can still enter the roles yourself.");}finally{setThinking(false)}
+          }}>{thinking?"Reading…":"Suggest roles from my story"}</Button>}
+          {Object.entries(suggestions).map(([k,v])=>!hasValue(merged[k])&&merged.problemStory.text?.includes(v)&&<button type="button" className="block underline" key={k} onClick={()=>{if(stepId==="quick3")void onAnswers({...answers,[k]:{source:"user",text:v}});else setAns(k,{source:"user",text:v})}}>Confirm {k} · {v}</button>)}
+          {Object.values(merged).some(a=>/^(many|some|lots|a few|unclear)$/i.test(a.text?.trim()??""))&&<p>Can you name one specific example, or skip this answer if unknown?</p>}
+        </div>}
         {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
 
         {review ? (
@@ -176,6 +192,7 @@ function FieldControl({ f, ctx, all, value, prefilled, error, onChange, onClear,
   const labelId = `q-${f.id}`; const errId = `${labelId}-err`;
   const opts = optionsFor(f, all, ctx);
 
+  if (f.id==="portfolio") return <><CiosEvidence workspaceId={ctx.workspaceId} value={value?.portfolio??{items:[]}} onChange={portfolio=>onChange({source:"user",text:portfolio.items.length+" evidence records",portfolio})}/>{error&&<p role="alert">{error}</p>}</>;
   if (prefilled) {
     return (
       <div className="flex items-start gap-2 rounded-lg bg-muted/40 px-3 py-2 text-sm">

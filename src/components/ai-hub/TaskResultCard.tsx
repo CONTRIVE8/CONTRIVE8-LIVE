@@ -5,7 +5,7 @@ import type { CiosInputs, CiosResult } from "@/lib/cios/engine";
 import { CiosReport } from "./CiosReport";
 import type { ScenarioResult } from "@/lib/strategy/finance";
 import { summarizeAnswers } from "@/lib/questioning/run";
-import { TASK_SPECS } from "@/lib/questioning/specs";
+import {taskSpec} from "@/lib/questioning/pilot";
 import type { AITask, TaskContext } from "@/lib/questioning/types";
 
 const DIMENSION_LABEL: Record<string, string> = { problem: "Problem", market: "Market", feasibility: "Feasibility", differentiation: "Differentiation", traction: "Traction", team: "Team" };
@@ -52,7 +52,7 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 }
 
 export function TaskResultCard({ task, ctx }: { task: AITask; ctx: TaskContext }) {
-  const spec = TASK_SPECS[task.task_type];
+  const spec = taskSpec(task.task_type,task.original_request);
   const [showInputs, setShowInputs] = useState(false);
   const data = task.result as ({ kind: string; assumptions?: string[] } & Record<string, unknown>) | null;
   if (!data) return null;

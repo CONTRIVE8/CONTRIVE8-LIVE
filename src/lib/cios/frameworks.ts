@@ -64,3 +64,30 @@ export function getFramework(id: string, extra: readonly FrameworkDefinition[] =
 export function selectableFrameworks(extra: readonly FrameworkDefinition[] = []): FrameworkDefinition[] {
   return [...FRAMEWORK_REGISTRY, ...extra].filter((f) => f.status === "active" && validateFramework(f).length === 0);
 }
+
+/** Explicit pilot registry. Production selectors continue to expose only their approved entries. */
+function profile(id:string,name:string,purpose:string,requiredInputs:string[],percentages:number[]):FrameworkDefinition {
+ const dimensions=DIMENSION_IDS.filter((_,i)=>percentages[i]>0);
+ const weights=Object.fromEntries(dimensions.map(d=>[d,percentages[DIMENSION_IDS.indexOf(d)]/100]));
+ return {id,name,purpose,requiredInputs,dimensions,weights,version:id+"-pilot.1",benchmarkVersion:"cios-2-bands.1",status:"active",supportedStages:"all",supportedBusinessModels:"all",missingDataPolicy:"withhold",source:"CIOS 2.0 pilot, roadmap p.13"};
+}
+export const pilotFrameworks = [
+  profile(
+    "idea_validation",
+    "Idea",
+    "Confirm the problem before building.",
+    ["customer interview", "current workaround"],
+    [30, 25, 20, 20, 0, 5],
+  ),
+  profile("hackathon", "Hackathon", "Demonstrate a working solution within the deadline.", ["prototype", "task test"], [20, 10, 30, 25, 5, 10]),
+  profile(
+    "startup_execution",
+    "Startup Execution",
+    "Test delivery and adoption.",
+    ["delivery record", "adoption cohort"],
+    [15, 15, 25, 10, 15, 20],
+  ),
+  profile("investor", "Investor", "Review traction and market assumptions.", ["revenue record", "market source"], [25, 30, 0, 10, 20, 15]),
+  profile("market_opportunity", "Market", "Verify reachable demand.", ["channel data", "customer validation"], [20, 50, 5, 15, 10, 0]),
+];
+export const founderProfiles=pilotFrameworks.slice(0,3);
