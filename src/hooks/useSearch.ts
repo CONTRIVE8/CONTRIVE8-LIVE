@@ -1,5 +1,5 @@
 import { profilePath } from "@/lib/profileRules";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { devError } from "@/lib/logger";
@@ -286,7 +286,7 @@ export function useSearch(query: string = "", category: SearchCategory = "all") 
   });
 
   // Function to search users for messaging
-  const searchUsers = async (searchTerm: string) => {
+  const searchUsers = useCallback(async (searchTerm: string) => {
     if (searchTerm.length < 2) {
       setUsers([]);
       return;
@@ -309,7 +309,7 @@ export function useSearch(query: string = "", category: SearchCategory = "all") 
     } finally {
       setIsSearching(false);
     }
-  };
+  }, []);
 
   return {
     results: results || [],

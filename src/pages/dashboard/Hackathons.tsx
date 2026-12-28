@@ -14,7 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useHackRadar, useHackRadarStats, useSavedHackathons, type HackRadarFilters } from "@/hooks/useHackRadar";
+import { useHackRadar, useHackRadarStats, useSavedHackathons, type HackRadarListing, type HackRadarFilters } from "@/hooks/useHackRadar";
 import { useMyRegistrations } from "@/hooks/useHackathons";
 import RegisterButton from "@/components/hackathons/RegisterButton";
 import { EmptyRadar as Empty, TeammateBoard, TeammatePostButton } from "@/components/hackathons/TeammateBoard";
@@ -29,7 +29,7 @@ const THEME_OPTIONS = [
 ];
 
 const MODE_OPTIONS: HackRadarFilters["mode"][] = ["any", "online", "offline", "hybrid"];
-const SORT_OPTIONS: { value: HackRadarFilters["sort"]; label: string; icon: any }[] = [
+const SORT_OPTIONS: { value: HackRadarFilters["sort"]; label: string; icon: import("lucide-react").LucideIcon }[] = [
   { value: "trending", label: "Trending", icon: Flame },
   { value: "deadline", label: "Closing soon", icon: Clock },
   { value: "prize", label: "Biggest prizes", icon: Trophy },
@@ -69,7 +69,7 @@ function DeadlineBadge({ deadline }: { deadline: string | null }) {
   );
 }
 
-function HackCard({ h, onSave, onOpen }: any) {
+function HackCard({ h, onSave, onOpen }: { h: HackRadarListing; onSave: (save: boolean) => void; onOpen: () => void }) {
   const prize = formatINR(h.prize_pool_inr) || h.prize_pool_text || h.prize;
   return (
     <motion.div
@@ -158,7 +158,7 @@ function HackCard({ h, onSave, onOpen }: any) {
   );
 }
 
-function StatTile({ icon: Icon, label, value, tone }: any) {
+function StatTile({ icon: Icon, label, value, tone }: { icon: import("lucide-react").LucideIcon; label: string; value: string | number; tone: string }) {
   return (
     <Card className="border-border/60 bg-card">
       <CardContent className="p-4 flex items-center gap-3">
@@ -206,7 +206,7 @@ export default function Hackathons() {
   const forYou = useMemo(() => {
     const interests: string[] = prefs.data?.interests || [];
     if (!interests.length) return all;
-    const score = (h: any) => interests.filter((t) => themeMatches(h.themes, t)).length;
+    const score = (h: HackRadarListing) => interests.filter((t) => themeMatches(h.themes, t)).length;
     return [...all].sort((a, b) => score(b) - score(a));
   }, [all, prefs.data]);
   const saved = savedQuery.data || [];
@@ -314,7 +314,7 @@ export default function Hackathons() {
                       <Label htmlFor={k} className="text-sm font-normal">{label}</Label>
                       <Switch
                         id={k}
-                        checked={!!(filters as any)[k]}
+                        checked={!!filters[k]}
                         onCheckedChange={(v) => setFilters((f) => ({ ...f, [k]: v || undefined }))}
                       />
                     </div>
@@ -518,7 +518,7 @@ export default function Hackathons() {
   );
 }
 
-function GridOrEmpty({ loading, items, onSave, onOpen, emptyLabel }: any) {
+function GridOrEmpty({ loading, items, onSave, onOpen, emptyLabel }: { loading: boolean; items: HackRadarListing[]; onSave: (id: string, save: boolean) => void; onOpen: (id: string) => void; emptyLabel?: string }) {
   if (loading) {
     return (
       <div className="flex justify-center py-16">
@@ -529,7 +529,7 @@ function GridOrEmpty({ loading, items, onSave, onOpen, emptyLabel }: any) {
   if (!items.length) return <Empty label={emptyLabel || "No hackathons match your filters."} />;
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-      {items.map((h: any) => (
+      {items.map((h) => (
         <HackCard key={h.id} h={h} onSave={(v: boolean) => onSave(h.id, v)} onOpen={() => onOpen(h.id)} />
       ))}
     </div>

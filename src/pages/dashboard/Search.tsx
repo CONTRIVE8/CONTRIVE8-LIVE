@@ -52,7 +52,7 @@ const typeIcons: Record<string, React.ElementType> = {
 export default function Search() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<Category>("all");
-  const { results, isLoading } = useSearch(query, category as any);
+  const { results, isLoading } = useSearch(query, category as Parameters<typeof useSearch>[1]);
   const { recentSearches, addRecentSearch, clearRecentSearches } = useSearchSuggestions();
   const navigate = useNavigate();
   const { navigateToMessage } = useNavigateToMessage();
@@ -179,7 +179,7 @@ export default function Search() {
 }
 
 function ResultCard({ result, navigate, navigateToMessage, getInitials }: {
-  result: any;
+  result: import("@/hooks/useSearch").SearchResult;
   navigate: (path: string) => void;
   navigateToMessage: (userId: string) => void;
   getInitials: (name: string) => string;

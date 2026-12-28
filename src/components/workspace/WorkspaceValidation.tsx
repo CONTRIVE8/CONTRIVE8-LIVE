@@ -1,3 +1,5 @@
+import type { useWorkspaceDetail } from "@/hooks/useIdeaWorkspace";
+type WorkspaceData = ReturnType<typeof useWorkspaceDetail>;
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -14,8 +16,8 @@ import { useLatestRisk } from "@/hooks/useIdeaIntelligence";
 
 interface Props {
   workspaceId: string;
-  details: Record<string, any>;
-  validations: any[];
+  details: Record<string, unknown>;
+  validations: WorkspaceData["validations"];
   workspaceName: string;
   canEdit?: boolean;
 }
@@ -55,7 +57,7 @@ export function WorkspaceValidation({ workspaceId, details, validations, workspa
       qc.invalidateQueries({ queryKey: ["risk-analysis", workspaceId] });
       qc.invalidateQueries({ queryKey: ["idea-evolution", workspaceId] });
       toast({ title: "Validation complete!" });
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Validation failed", description: e.message, variant: "destructive" });
     } finally {
       setIsValidating(false);
@@ -137,7 +139,7 @@ export function WorkspaceValidation({ workspaceId, details, validations, workspa
           )}
 
           {/* Suggestions */}
-          {latest.suggestions && (latest.suggestions as any[]).length > 0 && (
+          {latest.suggestions && Array.isArray(latest.suggestions) && latest.suggestions.length > 0 && (
             <Card className="bg-card/80 border-border/50">
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">

@@ -44,7 +44,7 @@ export function IdeaEvolutionTimeline({ workspaceId }: { workspaceId: string }) 
             </div>
           </div>
           <div className="space-y-2">
-            {versions.map((v: any, i: number) => {
+            {versions.map((v, i: number) => {
               const prev = i > 0 ? versions[i - 1] : null;
               const d = prev ? v.score - prev.score : 0;
               return (

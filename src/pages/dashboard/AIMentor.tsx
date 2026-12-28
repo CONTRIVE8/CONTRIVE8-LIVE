@@ -88,7 +88,7 @@ export default function AIMentor() {
                   {sessions.length === 0 ? (
                     <p className="text-sm text-muted-foreground text-center py-8">No sessions yet</p>
                   ) : (
-                    sessions.map((session: any) => (
+                    sessions.map((session) => (
                       <button
                         key={session.id}
                         onClick={() => loadSession(session.id)}

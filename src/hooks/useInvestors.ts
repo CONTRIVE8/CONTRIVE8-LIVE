@@ -15,7 +15,7 @@ export interface Investor {
   ticket_size_max: number | null;
   location: string | null;
   avatar_url: string | null;
-  past_investments: any[];
+  past_investments: { company?: string; name?: string; amount?: string | number }[];
   created_at: string;
   match_score?: number;
 }
@@ -29,7 +29,7 @@ export function useInvestors() {
         .select("*")
         .order("name");
       if (error) throw error;
-      return (data || []).map((d: any) => ({
+      return (data || []).map((d) => ({
         ...d,
         focus_domains: Array.isArray(d.focus_domains) ? d.focus_domains : [],
         stage_preference: Array.isArray(d.stage_preference) ? d.stage_preference : [],

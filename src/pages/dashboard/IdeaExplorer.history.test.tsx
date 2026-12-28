@@ -5,14 +5,14 @@ import { MemoryRouter } from "react-router-dom";
 import "@/test/renderHook";
 
 const h = vi.hoisted(() => ({
-  invoke: vi.fn(), saved: [] as any[], saveFail: false,
+  invoke: vi.fn(), saved: [], saveFail: false,
 }));
-vi.mock("@/integrations/supabase/client", () => ({ supabase: { functions: { invoke: (...a: any[]) => h.invoke(...a) } } }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { functions: { invoke: (...a: unknown[]) => h.invoke(...a) } } }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/hooks/useIdeaWorkspace", () => ({ useIdeaWorkspaces: () => ({ createWorkspace: { mutateAsync: vi.fn() } }) }));
 vi.mock("@/hooks/useIdeaExplorations", () => ({
   useExploration: () => ({ data: undefined, isLoading: false, isError: false }),
-  useSaveExploration: () => ({ isPending: false, mutateAsync: async (v: any) => { if (h.saveFail) throw new Error("db down"); const r = { id: `e${h.saved.length + 1}`, created_at: "2030-01-01T00:00:00Z", ...v }; h.saved.unshift(r); return r; } }),
+  useSaveExploration: () => ({ isPending: false, mutateAsync: async (v) => { if (h.saveFail) throw new Error("db down"); const r = { id: `e${h.saved.length + 1}`, created_at: "2030-01-01T00:00:00Z", ...v }; h.saved.unshift(r); return r; } }),
   useExplorationHistory: () => ({ isLoading: false, isError: false, hasNextPage: false, data: { pages: [h.saved] } }),
   useDeleteExploration: () => ({ mutateAsync: vi.fn() }),
   useClearExplorations: () => ({ mutateAsync: vi.fn() }),

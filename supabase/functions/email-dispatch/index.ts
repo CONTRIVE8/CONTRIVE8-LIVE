@@ -1,5 +1,4 @@
 import { withCors } from "../_shared/cors.ts";
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/cors.ts";
 
@@ -33,7 +32,7 @@ ${link ? `<p style="margin:20px 0 0"><a href="${esc(link)}" style="background:#6
   return { html, text: `${subject}\n\n${body}${link ? `\n\n${link}` : ""}` };
 }
 
-serve(withCors(async (req) => {
+Deno.serve(withCors(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
 
@@ -62,7 +61,7 @@ serve(withCors(async (req) => {
 
   let sent = 0, failed = 0;
   // deno-lint-ignore no-explicit-any
-  for (const m of (batch ?? []) as any[]) {
+  for (const m of (batch ?? [])) {
     try {
       const { html, text } = render(site, m.subject, m.body, m.path);
       const res = await fetch("https://api.resend.com/emails", {

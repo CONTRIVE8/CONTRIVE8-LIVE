@@ -206,7 +206,7 @@ export const AI_TOOL = {
 } as const;
 
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) =>
-  Promise<{ ok: boolean; status: number; json(): Promise<any>; text(): Promise<string> }>;
+  Promise<{ ok: boolean; status: number; json(): Promise<{ choices?: { message?: { tool_calls?: { function?: { arguments?: string } }[] } }[] }>; text(): Promise<string> }>;
 
 /**
  * One classification call. Throws on any failure (network, HTTP status, timeout, unusable answer) so the caller can count

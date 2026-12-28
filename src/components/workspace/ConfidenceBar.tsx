@@ -2,7 +2,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { Progress } from "@/components/ui/progress";
 import { Info } from "lucide-react";
 
-export function ConfidenceBar({ confidence, inputs }: { confidence: number; inputs?: any }) {
+export function ConfidenceBar({ confidence, inputs }: { confidence: number; inputs?: Partial<Record<"consistency" | "completeness" | "clarity", number>> }) {
   const color = confidence >= 75 ? "bg-success" : confidence >= 50 ? "bg-warning" : "bg-destructive";
   return (
     <TooltipProvider>

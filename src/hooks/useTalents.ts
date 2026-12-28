@@ -85,7 +85,7 @@ export function useTalents(filters?: {
       });
       if (error) throw error;
       // The RPC returns a single jsonb; supabase-js sometimes delivers it as data itself.
-      const payload = (data ?? { items: [], total: 0, limit: TALENTS_PAGE_SIZE, offset: 0, has_more: false }) as TalentsPage;
+      const payload = (data ?? { items: [], total: 0, limit: TALENTS_PAGE_SIZE, offset: 0, has_more: false }) as unknown as TalentsPage;
       return payload;
     },
     getNextPageParam: (lastPage) =>

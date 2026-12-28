@@ -95,7 +95,7 @@ export function useToggleSave() {
       }
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["hackradar"] }); },
-    onError: (e: any) => toast({ variant: "destructive", title: "Couldn't update", description: e.message }),
+    onError: (e) => toast({ variant: "destructive", title: "Couldn't update", description: e.message }),
   });
 }
 
@@ -141,19 +141,19 @@ export function useHackRadar(filters: HackRadarFilters = {}) {
       const { data, error } = await q.limit(120);
       if (error) throw error;
 
-      let saved = new Set<string>();
-      let registered = new Set<string>();
+      const saved = new Set<string>();
+      const registered = new Set<string>();
       if (user && data && data.length) {
-        const ids = data.map((d: any) => d.id);
+        const ids = data.map((d) => d.id);
         const [{ data: s }, { data: r }] = await Promise.all([
           supabase.from("hackathon_saves").select("hackathon_id").eq("user_id", user.id).in("hackathon_id", ids),
           supabase.from("hackathon_registrations").select("hackathon_id").eq("user_id", user.id).in("hackathon_id", ids),
         ]);
-        s?.forEach((x: any) => saved.add(x.hackathon_id));
-        r?.forEach((x: any) => registered.add(x.hackathon_id));
+        s?.forEach((x) => saved.add(x.hackathon_id));
+        r?.forEach((x) => registered.add(x.hackathon_id));
       }
 
-      return (data || []).map((h: any) => ({
+      return (data || []).map((h) => ({
         ...h,
         is_saved: saved.has(h.id),
         is_registered: registered.has(h.id),
@@ -170,7 +170,7 @@ export function useHackRadar(filters: HackRadarFilters = {}) {
         .select("hackathon_id")
         .eq("user_id", user.id);
       if (error) throw error;
-      return (data || []).map((r: any) => r.hackathon_id as string);
+      return (data || []).map((r) => r.hackathon_id as string);
     },
     enabled: !!user,
   });
@@ -188,7 +188,7 @@ export function useHackRadar(filters: HackRadarFilters = {}) {
   });
 
   const savePrefs = useMutation({
-    mutationFn: async (patch: Record<string, any>) => {
+    mutationFn: async (patch: Record<string, unknown>) => {
       if (!user) throw new Error("Sign in required");
       // Weekly digest is opt-in: a row created just by picking interests must not silently subscribe someone.
       const first = prefs.data ? {} : { weekly_digest: false };
@@ -199,7 +199,7 @@ export function useHackRadar(filters: HackRadarFilters = {}) {
       qc.invalidateQueries({ queryKey: ["hackradar", "prefs"] });
       toast({ title: "Preferences saved" });
     },
-    onError: (e: any) => toast({ variant: "destructive", title: "Couldn't save preferences", description: e.message }),
+    onError: (e) => toast({ variant: "destructive", title: "Couldn't save preferences", description: e.message }),
   });
 
   return { listings, savedIds, toggleSave, prefs, savePrefs };
@@ -217,7 +217,7 @@ export function useHackRadarStats() {
           .gte("registration_deadline", nowIso).lte("registration_deadline", weekIso),
         supabase.from("hackathons").select("prize_pool_inr").in("status", ["upcoming", "live"]).not("prize_pool_inr", "is", null).limit(1000),
       ]);
-      const totalPrize = (prizeAgg.data || []).reduce((a: number, r: any) => a + (r.prize_pool_inr || 0), 0);
+      const totalPrize = (prizeAgg.data || []).reduce((a: number, r) => a + (r.prize_pool_inr || 0), 0);
       return {
         active: active.count || 0,
         closingThisWeek: closing.count || 0,
@@ -240,7 +240,7 @@ export function useSavedHackathons() {
         .eq("user_id", user!.id)
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return (data || []).map((r: any) => r.hackathon && { ...r.hackathon, is_saved: true }).filter(Boolean) as HackRadarListing[];
+      return (data || []).map((r) => r.hackathon && { ...r.hackathon, is_saved: true }).filter(Boolean) as HackRadarListing[];
     },
   });
 }
@@ -264,7 +264,7 @@ export function useHackathon(id: string | undefined) {
         ]);
         is_saved = !!s.data; is_registered = !!r.data; clicked_register = !!(e.data && e.data.length);
       }
-      return { ...(data as any), is_saved, is_registered, clicked_register } as HackRadarListing & { clicked_register: boolean };
+      return { ...data, is_saved, is_registered, clicked_register } as HackRadarListing & { clicked_register: boolean };
     },
   });
 }
@@ -293,7 +293,7 @@ export function useHackRadarAdminOverview() {
     queryFn: async () => {
       const { data, error } = await db.rpc("hackradar_admin_overview");
       if (error) throw error;
-      return data as any;
+      return data;
     },
     refetchInterval: 60_000,
   });

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@/test/dom"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 
-const h = vi.hoisted(() => ({ search: { data: [] as any[] }, comments: { list: { data: [], isLoading: false, isError: false, refetch: vi.fn() }, add: { mutateAsync: vi.fn(), isPending: false }, remove: { mutate: vi.fn() } } }));
+const h = vi.hoisted(() => ({ search: { data: [] }, comments: { list: { data: [], isLoading: false, isError: false, refetch: vi.fn() }, add: { mutateAsync: vi.fn(), isPending: false }, remove: { mutate: vi.fn() } } }));
 vi.mock("@/hooks/useWorkspaceTeam", () => ({ useInviteSearch: () => h.search, useTaskComments: () => h.comments }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
@@ -16,19 +16,19 @@ import { queryKeysForChange, WORKSPACE_TABLES } from "@/hooks/useWorkspaceRealti
 import { notificationDestination } from "@/lib/notificationRules";
 
 const wrap = (ui: React.ReactElement) => render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>);
-const q = (data: any) => ({ data, isLoading: false, isError: false, refetch: vi.fn() });
+const q = <T,>(data: T) => ({ data, isLoading: false, isError: false, refetch: vi.fn() });
 const mut = () => ({ mutate: vi.fn(), mutateAsync: vi.fn().mockResolvedValue({}), isPending: false });
-const mem = (id: string, role: string, o: any = {}) => ({ user_id: id, full_name: `Person ${id}`, username: `p${id}`, avatar_url: null, role, is_owner: false, joined_at: "2026-10-01T00:00:00Z", added_by_name: null, open_tasks: 1, done_tasks: 2, last_active: null, ...o });
+const mem = (id: string, role: string, o: Record<string, unknown> = {}) => ({ user_id: id, full_name: `Person ${id}`, username: `p${id}`, avatar_url: null, role, is_owner: false, joined_at: "2026-10-01T00:00:00Z", added_by_name: null, open_tasks: 1, done_tasks: 2, last_active: null, ...o });
 const members = [mem("me", "admin", { is_owner: true }), mem("u2", "editor"), mem("u3", "viewer")];
-const workspace: any = { id: "w1", idea_name: "Smart lockers", settings: { editors_can_invite: false }, version: 1 };
+const workspace = { id: "w1", idea_name: "Smart lockers", settings: { editors_can_invite: false }, version: 1 };
 
-function team(over: any = {}) {
-  return { members: q(members), connections: q([]), inviteConnection: mut(), addMember: mut(), invitations: q([]), activity: q([]), invite: mut(), cancelInvitation: mut(), setRole: mut(), removeMember: mut(), transferOwnership: mut(), loadMoreActivity: vi.fn(), refresh: vi.fn(), ...over } as any;
+function team(over: Record<string, unknown> = {}) {
+  return { members: q(members), connections: q([]), inviteConnection: mut(), addMember: mut(), invitations: q([]), activity: q([]), invite: mut(), cancelInvitation: mut(), setRole: mut(), removeMember: mut(), transferOwnership: mut(), loadMoreActivity: vi.fn(), refresh: vi.fn(), ...over };
 }
 afterEach(cleanup);
 
 describe("Team members", () => {
-  const mount = (o: any = {}, t = team()) => wrap(<TeamMembers workspace={workspace} team={t} currentUserId="me" isAdmin isOwner archived={false} canInvite {...o} />);
+  const mount = (o: Record<string, unknown> = {}, t = team()) => wrap(<TeamMembers workspace={workspace as React.ComponentProps<typeof TeamMembers>["workspace"]} team={t as unknown as React.ComponentProps<typeof TeamMembers>["team"]} currentUserId="me" isAdmin isOwner archived={false} canInvite {...o} />);
   it("an admin sees everyone with roles, can change a role, but not the owner's", () => {
     const t = team();
     mount({}, t);
@@ -47,7 +47,7 @@ describe("Team members", () => {
     await waitFor(() => expect(t.removeMember.mutateAsync).toHaveBeenCalledWith("u3"));
   });
   it("a non-admin gets no role selector, no remove buttons and no invitations list", () => {
-    wrap(<TeamMembers workspace={workspace} team={team()} currentUserId="u2" isAdmin={false} isOwner={false} archived={false} canInvite={false} />);
+    wrap(<TeamMembers workspace={workspace as React.ComponentProps<typeof TeamMembers>["workspace"]} team={team() as unknown as React.ComponentProps<typeof TeamMembers>["team"]} currentUserId="u2" isAdmin={false} isOwner={false} archived={false} canInvite={false} />);
     expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
     expect(screen.queryByLabelText(/^Role of/)).toBeNull();
     expect(screen.queryByText("Invitations")).toBeNull();
@@ -56,7 +56,7 @@ describe("Team members", () => {
   });
   it("invites several people with the chosen role; a failure is shown per person and the text is kept", async () => {
     const t = team();
-    t.invite.mutateAsync = vi.fn().mockImplementation(async (v: any) => { if (v.identifier === "bad") throw new Error("No such user"); return {}; });
+    t.invite.mutateAsync = vi.fn().mockImplementation(async (v) => { if (v.identifier === "bad") throw new Error("No such user"); return {}; });
     mount({}, t);
     fireEvent.change(screen.getByLabelText("Username or e-mail"), { target: { value: "riya, bad" } });
     fireEvent.click(screen.getByRole("button", { name: /^Invite$/ }));
@@ -89,12 +89,12 @@ describe("Team members", () => {
     expect(within(rows[1]).queryByRole("button")).toBeNull();
   });
   it("an editor allowed to invite sees the connections but cannot add people directly", () => {
-    wrap(<TeamMembers workspace={workspace} team={team({ connections: q(conns) })} currentUserId="u2" isAdmin={false} isOwner={false} archived={false} canInvite />);
+    wrap(<TeamMembers workspace={workspace as React.ComponentProps<typeof TeamMembers>["workspace"]} team={team({ connections: q(conns) }) as unknown as React.ComponentProps<typeof TeamMembers>["team"]} currentUserId="u2" isAdmin={false} isOwner={false} archived={false} canInvite />);
     expect(screen.getByRole("button", { name: "Invite Cara Connect" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Add Cara Connect now/ })).toBeNull();
   });
   it("a viewer / non-inviter gets no connections picker", () => {
-    wrap(<TeamMembers workspace={workspace} team={team({ connections: q(conns) })} currentUserId="u3" isAdmin={false} isOwner={false} archived={false} canInvite={false} />);
+    wrap(<TeamMembers workspace={workspace as React.ComponentProps<typeof TeamMembers>["workspace"]} team={team({ connections: q(conns) }) as unknown as React.ComponentProps<typeof TeamMembers>["team"]} currentUserId="u3" isAdmin={false} isOwner={false} archived={false} canInvite={false} />);
     expect(screen.queryByTestId("connections-card")).toBeNull();
   });
   it("searching narrows the connections; no connections points to My Network", () => {
@@ -118,7 +118,7 @@ describe("Tasks", () => {
     { id: "t3", title: "Write brief", status: "done", priority: "medium", due_date: null, user_id: "me", created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-03T00:00:00Z", completed_at: "2026-10-03T00:00:00Z", completed_by: "u2" },
   ];
   const assignees = { t1: ["u2"], t2: ["me", "u3"] };
-  const props = (o: any = {}) => ({ workspaceId: "w1", tasks, members: members as any, assignees, currentUserId: "me", canEdit: true, createTask: mut(), updateTask: mut(), deleteTask: mut(), setTaskAssignees: mut(), ...o });
+  const props = (o: Record<string, unknown> = {}) => ({ workspaceId: "w1", tasks, members: members as React.ComponentProps<typeof WorkspaceTasks>["members"], assignees, currentUserId: "me", canEdit: true, createTask: mut(), updateTask: mut(), deleteTask: mut(), setTaskAssignees: mut(), ...o } as unknown as React.ComponentProps<typeof WorkspaceTasks>);
   const rows = () => screen.queryAllByTestId("task-row").map((r) => within(r).getByText(/Build prototype|Pay vendor|Write brief/).textContent);
 
   it("counts and filters: All, My Tasks, In Progress, Completed, Overdue", () => {
@@ -155,11 +155,11 @@ describe("Tasks", () => {
     fireEvent.click(screen.getByLabelText("Person u3"));
     fireEvent.click(screen.getByRole("button", { name: /Add task/ }));
     await waitFor(() => expect(p.createTask.mutateAsync).toHaveBeenCalledTimes(1));
-    expect(p.createTask.mutateAsync.mock.calls[0][0]).toMatchObject({ title: "Design logo", due_date: "2030-01-01", assignees: ["u2", "u3"] });
+    expect(vi.mocked(p.createTask.mutateAsync).mock.calls[0][0]).toMatchObject({ title: "Design logo", due_date: "2030-01-01", assignees: ["u2", "u3"] });
     expect((screen.getByLabelText("New task title") as HTMLInputElement).value).toBe("Design logo");     // kept after the failure
     fireEvent.click(screen.getByRole("button", { name: /Add task/ }));
     await waitFor(() => expect(p.createTask.mutateAsync).toHaveBeenCalledTimes(2));
-    expect(p.createTask.mutateAsync.mock.calls[1][0].request_id).toBe(p.createTask.mutateAsync.mock.calls[0][0].request_id);
+    expect(vi.mocked(p.createTask.mutateAsync).mock.calls[1][0].request_id).toBe(vi.mocked(p.createTask.mutateAsync).mock.calls[0][0].request_id);
   });
   it("a viewer sees the tasks but has no way to add, change, assign or delete", () => {
     wrap(<WorkspaceTasks {...props({ canEdit: false })} />);
@@ -174,9 +174,9 @@ describe("Tasks", () => {
 describe("Idea details - simultaneous edits", () => {
   const meta = (v: number) => ({ problem_solution: { version: v, updated_by: "u2", updated_at: "2026-10-20T00:00:00Z" } });
   const details = (text: string) => ({ problem_solution: { problem: text } });
-  const names = (id: any) => (id === "u2" ? "Person u2" : null);
-  const mk = (d: any, m: any, save = mut()) => (
-    <QueryClientProvider client={new QueryClient()}><WorkspaceDetails details={d} detailMeta={m} saveDetail={save as any} canEdit nameOf={names} /></QueryClientProvider>
+  const names = (id: string) => (id === "u2" ? "Person u2" : null);
+  const mk = (d: React.ComponentProps<typeof WorkspaceDetails>["details"], m: React.ComponentProps<typeof WorkspaceDetails>["detailMeta"], save = mut()) => (
+    <QueryClientProvider client={new QueryClient()}><WorkspaceDetails details={d} detailMeta={m} saveDetail={save as unknown as React.ComponentProps<typeof WorkspaceDetails>["saveDetail"]} canEdit nameOf={names} /></QueryClientProvider>
   );
   it("a teammate's save appears by itself when I haven't typed anything", () => {
     const { rerender } = render(mk(details("old"), meta(1)));
@@ -218,7 +218,7 @@ describe("Idea details - simultaneous edits", () => {
     expect(save.mutateAsync.mock.calls[0][0]).toMatchObject({ expectedVersion: 3, data: expect.objectContaining({ problem: "edit" }) });
   });
   it("viewers get read-only fields and no Save", () => {
-    render(<QueryClientProvider client={new QueryClient()}><WorkspaceDetails details={details("x")} detailMeta={meta(1)} saveDetail={mut() as any} canEdit={false} /></QueryClientProvider>);
+    render(<QueryClientProvider client={new QueryClient()}><WorkspaceDetails details={details("x")} detailMeta={meta(1)} saveDetail={mut() as unknown as React.ComponentProps<typeof WorkspaceDetails>["saveDetail"]} canEdit={false} /></QueryClientProvider>);
     expect((screen.getByLabelText("Problem Statement") as HTMLTextAreaElement).readOnly).toBe(true);
     expect(screen.queryByRole("button", { name: /Save/ })).toBeNull();
   });

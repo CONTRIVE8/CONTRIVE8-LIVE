@@ -1,5 +1,5 @@
 import "https://deno.land/std@0.224.0/dotenv/load.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
 /**
@@ -85,7 +85,7 @@ async function seed() {
 }
 
 // deno-lint-ignore no-explicit-any
-async function cleanup(admin: any, userId: string, workspaceId: string) {
+async function cleanup(admin: SupabaseClient, userId: string, workspaceId: string) {
   await admin.from("idea_details").delete().eq("workspace_id", workspaceId);
   await admin.from("workspace_cache_version").delete().eq("workspace_id", workspaceId);
   await admin.from("idea_workspaces").delete().eq("id", workspaceId);

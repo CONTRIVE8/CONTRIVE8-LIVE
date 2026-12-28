@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
     counts: { posts: 134, connections: 172 } as { posts: number; connections: number | null } | undefined,
     connState: "NONE",
     connList: [] as { id: string; full_name: string; username: string | null; avatar_url: null; headline: string | null }[],
+    reposts: [] as { id: string; created_at: string; caption: string | null; kind: string; post: { id: string } }[],
     posts: [] as { id: string }[],
     hasImage: false,
     liked: [] as unknown[], commented: [] as unknown[],
@@ -128,7 +129,7 @@ const tabNames = () => all('[role="tab"]').map((t) => t.textContent);
 beforeEach(() => {
   vi.clearAllMocks();
   document.body.innerHTML = "";
-  Object.assign(h.s, { me: "me-id", counts: { posts: 134, connections: 172 }, connState: "NONE", connList: [], posts: [], hasImage: false, liked: [], commented: [], savedPosts: [], savedShorts: [], savedIdeas: { ideas: [], unavailable: 0 }, savedHackathons: [], savedLearning: { items: [], unavailable: 0 } });
+  Object.assign(h.s, { me: "me-id", counts: { posts: 134, connections: 172 }, connState: "NONE", connList: [], posts: [], reposts: [], hasImage: false, liked: [], commented: [], savedPosts: [], savedShorts: [], savedIdeas: { ideas: [], unavailable: 0 }, savedHackathons: [], savedLearning: { items: [], unavailable: 0 } });
   Object.assign(h.s.data, { profile: null, isLoading: false, isError: false, notFound: false });
   h.s.achievements = []; h.s.talent = null; h.s.mutual = null; h.s.mutualList = null; h.s.mutualArgs = []; window.localStorage.clear();
   h.updateProfile.mockResolvedValue({ error: null });

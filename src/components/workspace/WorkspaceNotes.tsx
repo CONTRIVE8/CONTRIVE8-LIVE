@@ -28,7 +28,7 @@ interface Props {
 export function WorkspaceNotes({ workspaceId, canEdit = true, nameOf }: Props) {
   const { user } = useAuth();
   const { list, create, update, remove } = useIdeaNotes(workspaceId);
-  const notes = list.data ?? [];
+  const notes = useMemo(() => list.data ?? [], [list.data]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [title, setTitle] = useState("");

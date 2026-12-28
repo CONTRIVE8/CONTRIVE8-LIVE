@@ -1,4 +1,3 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { requireUser } from "../_shared/auth.ts";
 import { guardModule } from "../_shared/aiConfig.ts";
@@ -8,7 +7,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-serve(withTelemetry({ feature: "investor-matcher", kind: "api" }, async (req, ctx) => {
+Deno.serve(withTelemetry({ feature: "investor-matcher", kind: "api" }, async (req, ctx) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
     try {
@@ -25,7 +24,7 @@ serve(withTelemetry({ feature: "investor-matcher", kind: "api" }, async (req, ct
     const { data: investors, error } = await supabase.from("investors").select("*");
     if (error) throw error;
 
-    const matches = (investors || []).map((inv: any) => {
+    const matches = (investors || []).map((inv) => {
       let score = 0;
       
       // Domain overlap (40 points max)
@@ -51,14 +50,14 @@ serve(withTelemetry({ feature: "investor-matcher", kind: "api" }, async (req, ct
       return { ...inv, match_score: Math.min(score, 100) };
     });
 
-    matches.sort((a: any, b: any) => b.match_score - a.match_score);
+    matches.sort((a, b) => b.match_score - a.match_score);
 
     return new Response(JSON.stringify({ matches }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
-    console.error("investor-matcher error:", e);
-    return new Response(JSON.stringify({ error: e.message }), {
+    console.error("investor-matcher failed", e instanceof Error ? e.name : "unknown");
+    return new Response(JSON.stringify({ error: "Could not calculate investor matches" }), {
       status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

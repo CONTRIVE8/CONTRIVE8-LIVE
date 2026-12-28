@@ -18,8 +18,8 @@ export default function InvestorPipeline() {
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4">
         {Object.entries(mockInvestorPipeline).map(([stage, items]) => (
           <div key={stage} className="rounded-md bg-secondary/30 p-3 space-y-2 min-h-[200px]">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground font-semibold px-1">{STAGE_LABELS[stage]} <span className="text-foreground">({(items as any[]).length})</span></p>
-            {(items as any[]).map(it => (
+            <p className="text-xs uppercase tracking-wide text-muted-foreground font-semibold px-1">{STAGE_LABELS[stage]} <span className="text-foreground">({(items).length})</span></p>
+            {(items).map(it => (
               <Card key={it.id} className="bg-card/80"><CardContent className="p-3 space-y-1">
                 <div className="flex items-start justify-between">
                   <p className="font-semibold text-sm">{it.name}</p>

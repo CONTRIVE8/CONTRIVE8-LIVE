@@ -10,13 +10,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@/test/dom"
 import type { HubIdea } from "@/lib/ideasHub";
 
 const h = vi.hoisted(() => ({
-  feedArgs: [] as any[],
-  feed: { ideas: [] as any[], total: 0, isLoading: false, isError: false, error: null as any, refetch: vi.fn(), fetchNextPage: vi.fn(), hasNextPage: false, isFetchingNextPage: false },
+  feedArgs: [],
+  feed: { ideas: [], total: 0, isLoading: false, isError: false, error: null as Error, refetch: vi.fn(), fetchNextPage: vi.fn(), hasNextPage: false, isFetchingNextPage: false },
   vote: vi.fn(), like: vi.fn(), save: vi.fn(), setPublished: vi.fn(), startWorkspace: vi.fn(),
   publish: vi.fn(), report: vi.fn(), generate: vi.fn(),
-  ai: { suggestions: [] as any[], isGenerating: false, error: null, lastDomain: "" },
+  ai: { suggestions: [], isGenerating: false, error: null, lastDomain: "" },
   invoke: vi.fn(),
-  byId: { data: null as any, isLoading: false, isError: false },
+  byId: { data: null as unknown, isLoading: false, isError: false },
 }));
 
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "me" } }) }));
@@ -24,7 +24,7 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { functions: { invoke: h.invoke } } }));
 vi.mock("@/components/social/ShareDialog", () => ({ ShareDialog: () => null }));
 vi.mock("@/hooks/useIdeasHub", () => ({
-  useHubFeed: (f: any) => { h.feedArgs.push(f); return h.feed; },
+  useHubFeed: (f) => { h.feedArgs.push(f); return h.feed; },
   useHubFacets: () => ({ data: { domains: [{ domain: "EdTech", count: 3 }, { domain: "FinTech", count: 1 }], authors: [{ id: "u2", full_name: "Ada", count: 2 }] } }),
   useIdeaById: () => h.byId,
   useIdeaEngagement: () => ({ vote: { mutate: h.vote }, like: { mutate: h.like }, save: { mutate: h.save } }),
@@ -80,7 +80,7 @@ beforeEach(() => {
   Object.assign(h.byId, { data: null, isLoading: false, isError: false });
   [h.vote, h.like, h.save, h.setPublished, h.startWorkspace, h.generate, h.report, h.publish, h.feed.refetch, h.invoke].forEach((f) => f.mockReset());
   h.generate.mockResolvedValue("ok");
-  window.scrollTo = vi.fn() as any;
+  window.scrollTo = vi.fn();
 });
 afterEach(cleanup);
 
@@ -301,7 +301,7 @@ describe("opening an idea from the list", () => {
 
 describe("Hub <-> workspace", () => {
   it("'Start a Workspace' asks the database once and goes to the new workspace", async () => {
-    h.startWorkspace.mockImplementation((_id: string, o: any) => { o.onSuccess({ workspace_id: "ws9", created: true }); o.onSettled(); });
+    h.startWorkspace.mockImplementation((_id: string, o) => { o.onSuccess({ workspace_id: "ws9", created: true }); o.onSettled(); });
     mount();
     click("Start a Workspace");
     expect(h.startWorkspace).toHaveBeenCalledTimes(1);

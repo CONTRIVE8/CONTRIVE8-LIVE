@@ -43,12 +43,18 @@ export default function HackRadarIngestion() {
   const { toast } = useToast();
   const [running, setRunning] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [lastResults, setLastResults] = useState<any[] | null>(null);
+  const [lastResults, setLastResults] = useState<{ slug: string; ok: boolean; inserted?: number; updated?: number; seen?: number; skipped?: number; ai_classified?: number; ai_failed?: number; stale_marked?: number; duration_ms?: number; error?: string }[] | null>(null);
   const overview = useHackRadarAdminOverview();
-  const ov: any = overview.data;
-  const ingestJob = (ov?.schedule || []).find((j: any) => j.name === "hackradar-ingest");
+  const ov = overview.data as {
+    schedule: { name: string; active: boolean; schedule: string }[];
+    sources: { slug: string; last_success_at: string; last_failure_at: string; last_run_at: string; inserted_count: number; updated_count: number; error_count: number }[];
+    jobs: { job: string; ok: boolean; ran_at: string; detail?: { error?: string } }[];
+    health: Record<string, number>;
+    trending: { id: string; title: string; score_breakdown: unknown; popularity_score: number; popularity_updated_at: string | null }[];
+  };
+  const ingestJob = (ov?.schedule || []).find((j) => j.name === "hackradar-ingest");
   const nextRun = ingestJob?.active ? nextCronRun(ingestJob.schedule) : null;
-  const srcStat = (slug: string) => (ov?.sources || []).find((x: any) => x.slug === slug);
+  const srcStat = (slug: string) => (ov?.sources || []).find((x) => x.slug === slug);
 
   const sources = useQuery({
     queryKey: ["hackradar-sources"],
@@ -71,7 +77,13 @@ export default function HackRadarIngestion() {
         .order("started_at", { ascending: false })
         .limit(50);
       if (error) throw error;
-      return data as Run[];
+      return data.map(row => ({
+        ...row,
+        error_details: Array.isArray(row.error_details)
+          ? row.error_details.filter((entry): entry is NonNullable<Run["error_details"]>[number] =>
+              !!entry && typeof entry === "object" && !Array.isArray(entry) && typeof entry.error === "string")
+          : null,
+      }));
     },
   });
 
@@ -98,7 +110,7 @@ export default function HackRadarIngestion() {
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["hackradar-sources"] }),
-    onError: (e: any) => toast({ variant: "destructive", title: "Update failed", description: e.message }),
+    onError: (e) => toast({ variant: "destructive", title: "Update failed", description: e.message }),
   });
 
   const runIngestion = async (slugs?: string[]) => {
@@ -108,14 +120,14 @@ export default function HackRadarIngestion() {
         body: slugs ? { sources: slugs } : {},
       });
       if (error) {
-        const status = (error as any)?.context?.status;
+        const status = error?.context?.status;
         throw new Error(status === 401 || status === 403 ? "Your session isn't allowed to run ingestion (admin sign-in required)." : error.message);
       }
-      const results = (data as any)?.results || [];
+      const results = data?.results || [];
       setLastResults(results);
-      const failed = results.filter((r: any) => r.ok === false).length;
-      const totalInserted = results.reduce((n: number, r: any) => n + (r.inserted || 0), 0);
-      const totalUpdated = results.reduce((n: number, r: any) => n + (r.updated || 0), 0);
+      const failed = results.filter((r) => r.ok === false).length;
+      const totalInserted = results.reduce((n: number, r) => n + (r.inserted || 0), 0);
+      const totalUpdated = results.reduce((n: number, r) => n + (r.updated || 0), 0);
       toast({
         title: failed ? "Ingestion finished with errors" : "Ingestion complete",
         variant: failed ? "destructive" : undefined,
@@ -125,7 +137,7 @@ export default function HackRadarIngestion() {
       qc.invalidateQueries({ queryKey: ["hackradar-runs"] });
       qc.invalidateQueries({ queryKey: ["hackradar"] });
       qc.invalidateQueries({ queryKey: ["hackradar-admin-overview"] });
-    } catch (e: any) {
+    } catch (e) {
       toast({ variant: "destructive", title: "Ingestion failed", description: e.message });
     } finally {
       setRunning(null);
@@ -176,7 +188,7 @@ export default function HackRadarIngestion() {
                 <p>Every 6 hours <Badge variant="outline" className="ml-1">{ingestJob.active ? "active" : "paused"}</Badge></p>
                 <p className="text-muted-foreground">Next run: {nextRun ? `${format(nextRun, "PPp")} (${formatDistanceToNow(nextRun, { addSuffix: true })})` : "—"}</p>
                 {(() => {
-                  const last = (ov?.jobs || []).find((j: any) => j.job === "ingest-schedule");
+                  const last = (ov?.jobs || []).find((j) => j.job === "ingest-schedule");
                   return last ? <p className={last.ok ? "text-muted-foreground" : "text-destructive"}>Last trigger: {last.ok ? "sent" : `failed – ${last.detail?.error ?? "error"}`} {formatDistanceToNow(new Date(last.ran_at), { addSuffix: true })}</p> : null;
                 })()}
               </>
@@ -194,7 +206,7 @@ export default function HackRadarIngestion() {
         <Card className="border-border/50">
           <CardHeader className="pb-2"><CardTitle className="text-base">Trending health</CardTitle></CardHeader>
           <CardContent className="space-y-1 text-sm">
-            {(ov?.trending || []).slice(0, 5).map((t: any) => (
+            {(ov?.trending || []).slice(0, 5).map((t) => (
               <div key={t.id} className="flex justify-between gap-2" title={JSON.stringify(t.score_breakdown ?? {})}>
                 <span className="truncate">{t.title}</span><span className="font-mono text-xs text-muted-foreground">{Number(t.popularity_score ?? 0).toFixed(1)}</span>
               </div>
@@ -209,7 +221,7 @@ export default function HackRadarIngestion() {
         <Card className="border-border/50">
           <CardHeader><CardTitle>Last manual run</CardTitle><CardDescription>Per-source result of the run you just triggered.</CardDescription></CardHeader>
           <CardContent className="space-y-1 text-sm">
-            {lastResults.map((r: any) => (
+            {lastResults.map((r) => (
               <div key={r.slug} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-medium w-24">{r.slug}</span>
                 {r.ok === false ? <Badge variant="destructive">failed</Badge> : <Badge className="bg-success/15 text-success border-success/30">ok</Badge>}

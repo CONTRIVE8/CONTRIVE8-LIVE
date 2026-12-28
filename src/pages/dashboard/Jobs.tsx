@@ -67,7 +67,7 @@ export default function Jobs() {
   });
   const [showPostModal, setShowPostModal] = useState(false);
   const [showApplyModal, setShowApplyModal] = useState(false);
-  const [selectedJob, setSelectedJob] = useState<any>(null);
+  const [selectedJob, setSelectedJob] = useState<ReturnType<typeof useJobs>["jobs"][number]>(null);
   const [coverLetter, setCoverLetter] = useState("");
   const [showInfo, setShowInfo] = useState(false);
 
@@ -284,7 +284,7 @@ export default function Jobs() {
                 </div>
                 <div>
                   <Label>Work Type</Label>
-                  <Select value={newJob.work_type} onValueChange={(v: any) => setNewJob(p => ({ ...p, work_type: v }))}>
+                  <Select value={newJob.work_type} onValueChange={(v) => setNewJob(p => ({ ...p, work_type: v as typeof p.work_type }))}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -299,7 +299,7 @@ export default function Jobs() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <Label>Job Type</Label>
-                  <Select value={newJob.job_type} onValueChange={(v: any) => setNewJob(p => ({ ...p, job_type: v }))}>
+                  <Select value={newJob.job_type} onValueChange={(v) => setNewJob(p => ({ ...p, job_type: v as typeof p.job_type }))}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -313,7 +313,7 @@ export default function Jobs() {
                 </div>
                 <div>
                   <Label>Experience Level</Label>
-                  <Select value={newJob.experience_level || ""} onValueChange={(v: any) => setNewJob(p => ({ ...p, experience_level: v }))}>
+                  <Select value={newJob.experience_level || ""} onValueChange={(v) => setNewJob(p => ({ ...p, experience_level: v as typeof p.experience_level }))}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -526,7 +526,7 @@ export default function Jobs() {
   );
 }
 
-function JobCard({ job, hasApplied, onApply }: { job: any; hasApplied: boolean; onApply: () => void }) {
+function JobCard({ job, hasApplied, onApply }: { job: ReturnType<typeof useJobs>["jobs"][number]; hasApplied: boolean; onApply: () => void }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}

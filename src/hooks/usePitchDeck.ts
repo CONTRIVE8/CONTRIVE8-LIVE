@@ -3,7 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 
-export interface PitchSlide {
+export type PitchSlide = {
   slide_type: string;
   title: string;
   content: string;
@@ -38,11 +38,11 @@ export function usePitchDeck(workspaceId: string | undefined) {
         .eq("workspace_id", workspaceId)
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return (data || []).map((d: any) => ({
+      return (data || []).map((d) => ({
         ...d,
         slides: Array.isArray(d.slides) ? d.slides : [],
         speaker_notes: typeof d.speaker_notes === "object" && d.speaker_notes ? d.speaker_notes : {},
-      })) as PitchDeck[];
+      })) as unknown as PitchDeck[];
     },
     enabled: !!workspaceId,
   });
@@ -53,7 +53,7 @@ export function usePitchDeck(workspaceId: string | undefined) {
       oneLiner?: string;
       domain: string;
       stage: string;
-      details?: Record<string, any>;
+      details?: Record<string, unknown>;
       validationScore?: number;
       style: string;
       mode: string;
@@ -75,7 +75,7 @@ export function usePitchDeck(workspaceId: string | undefined) {
           workspace_id: workspaceId,
           user_id: user.id,
           title: `${input.ideaName} - Pitch Deck`,
-          slides: slides as any,
+          slides: slides,
           style: input.style,
           mode: input.mode,
         })
@@ -92,7 +92,7 @@ export function usePitchDeck(workspaceId: string | undefined) {
   });
 
   const updateDeck = useMutation({
-    mutationFn: async ({ id, ...updates }: { id: string; slides?: any; title?: string; speaker_notes?: any }) => {
+    mutationFn: async ({ id, ...updates }: { id: string; slides?: PitchSlide[]; title?: string; speaker_notes?: PitchDeck["speaker_notes"] }) => {
       const { error } = await supabase.from("pitch_decks").update(updates).eq("id", id);
       if (error) throw error;
     },

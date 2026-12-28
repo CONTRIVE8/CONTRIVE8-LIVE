@@ -4,14 +4,14 @@ import { act } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import "@/test/renderHook";
 
-const h = vi.hoisted(() => ({ q: {} as any }));
-vi.mock("@/hooks/useHackRadar", async (orig) => ({ ...(await orig<any>()), useUpcomingHackathons: () => h.q }));
+const h = vi.hoisted(() => ({ q: {} as Record<string, unknown> }));
+vi.mock("@/hooks/useHackRadar", async (orig) => ({ ...(await orig<typeof import("@/hooks/useHackRadar")>()), useUpcomingHackathons: () => h.q }));
 
 import { UpcomingHackathonsCard } from "./UpcomingHackathonsCard";
 import { AIAssistantCard } from "./AIAssistantCard";
 import { sortUpcoming } from "@/hooks/useHackRadar";
 
-const row = (o: any) => ({ id: "1", title: "Smart India Hack", organizer: "MoE", start_date: "2030-01-10T00:00:00Z", end_date: "2030-01-12T00:00:00Z", registration_deadline: null,
+const row = (o: Record<string, unknown>) => ({ id: "1", title: "Smart India Hack", organizer: "MoE", start_date: "2030-01-10T00:00:00Z", end_date: "2030-01-12T00:00:00Z", registration_deadline: null,
   mode: "online", themes: ["AI"], tags: [], source_slug: "devfolio", external_url: "https://devfolio.co/x", registration_url: "https://devfolio.co/x/apply", is_verified: true, ...o });
 
 function mount(ui: JSX.Element, path = "/") {

@@ -60,6 +60,7 @@ export function useSeenTracker({ root, threshold = 0.75, dwellMs = 1200, batchMs
     const obs = observerRef.current;
     const w = watched.current;
     const d = dwell.current;
+    const queue = pending.current;
     return () => {
       obs.disconnect();
       w.clear();
@@ -67,7 +68,7 @@ export function useSeenTracker({ root, threshold = 0.75, dwellMs = 1200, batchMs
       d.clear();
       if (flushTimer.current) clearTimeout(flushTimer.current);
       flushTimer.current = undefined;
-      pending.current.clear(); // anything not yet reported stays unread
+      queue.clear(); // anything not yet reported stays unread
     };
   }, [root, threshold, dwellMs, batchMs]);
 

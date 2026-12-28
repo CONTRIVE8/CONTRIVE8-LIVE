@@ -5,7 +5,7 @@ import { adminMfaOk } from "../_shared/auth.ts";
 // dedupes, and upserts into public.hackathons. Every run logs to hackathon_ingestion_runs with
 // per-record error details for admin observability.
 
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { absoluteUrl, classifyWithAI, decideAccess, deriveStatus, enrich, needsAi, type AiResult } from "./classify.ts";
 
 const corsHeaders = {
@@ -131,13 +131,16 @@ async function adapterDevpost(): Promise<NormalizedListing[]> {
   });
   if (!res.ok) throw new Error(`devpost ${res.status}`);
   const json = await res.json().catch(() => null);
-  const items: any[] = json?.hackathons || [];
+  const items: {
+    id: number | string; title: string; url: string; submission_period_dates: string; displayed_location?: { location?: string };
+    prize_amount: string; themes?: { name: string }[]; open_to?: string[]; description_html?: string; organization_name?: string; thumbnail_url?: string;
+  }[] = json?.hackathons || [];
   return items.map((h): NormalizedListing => {
     const { start, end } = parseDevpostDateRange(h.submission_period_dates);
     const locStr: string = h.displayed_location?.location || "";
     const isOnline = locStr.toLowerCase().includes("online");
     const prizeText = stripHtml(h.prize_amount) || null;
-    const themes = (h.themes || []).map((t: any) => t.name).filter(Boolean);
+    const themes = (h.themes || []).map((t: { name: string }) => t.name).filter(Boolean);
     const openTo: string[] = Array.isArray(h.open_to) ? h.open_to : [];
     const eligibility = openTo.map((s) => s.toLowerCase());
     return {
@@ -177,8 +180,15 @@ async function adapterDevfolio(): Promise<NormalizedListing[]> {
     body: JSON.stringify({ result_per_page: 50, page: 0, filter: "all" }),
   });
   if (!res.ok) throw new Error(`devfolio ${res.status}`);
-  const json = await res.json().catch(() => ({} as any));
-  const hits: any[] = json?.hits?.hits || [];
+  const json = await res.json().catch(() => ({}));
+  type Devfolio = Partial<Record<"slug" | "hackathon_slug" | "uuid" | "starts_at" | "hackathon_start_at" | "ends_at" |
+    "hackathon_end_at" | "apply_close" | "hackathon_apply_close" | "setting" | "total_prize_pool" | "name" | "title" |
+    "desc" | "description" | "tagline" | "city" | "country" | "cover_img" | "hackathon_cover" | "logo", string>> & {
+    hackathon_setting?: { location?: string; city?: string; country?: string }; tracks?: (string | { name?: string } | null)[];
+    themes?: (string | { name?: string } | null)[]; prizes?: unknown; total_prize?: unknown; team_size?: { min: number; max: number };
+    organizer?: { name: string }; owner?: { name: string };
+  };
+  const hits: (Devfolio & { _id: string; _source?: Devfolio })[] = json?.hits?.hits || [];
   return hits.map((hit): NormalizedListing => {
     const h = hit._source || hit;
     const slug = h.slug || h.hackathon_slug || h.uuid || hit._id;
@@ -188,7 +198,9 @@ async function adapterDevfolio(): Promise<NormalizedListing[]> {
     const deadline = isoOrEmpty(h.apply_close || h.hackathon_apply_close); // only a real registration deadline, never the event end
     const setting = (h.hackathon_setting?.location || h.setting || "").toString().toLowerCase();
     const isOnline = setting.includes("online") || setting.includes("virtual");
-    const themes = (h.tracks || h.themes || []).map((t: any) => (t?.name || t)).filter(Boolean);
+    const themes = (h.tracks || h.themes || [])
+      .map((t) => typeof t === "string" ? t : t?.name)
+      .filter((t): t is string => typeof t === "string" && Boolean(t));
     const prizes = h.prizes || h.total_prize || null;
     const prizeText = typeof prizes === "string" ? prizes : (h.total_prize_pool || null);
     return {
@@ -226,9 +238,13 @@ async function adapterUnstop(): Promise<NormalizedListing[]> {
     { headers: { "User-Agent": "HackRadarBot/1.0", "Accept": "application/json" } },
   );
   if (!res.ok) throw new Error(`unstop ${res.status}`);
-  const json = await res.json().catch(() => ({} as any));
-  const items: any[] = json?.data?.data || json?.data || [];
-  return items.map((h: any): NormalizedListing => {
+  const json = await res.json().catch(() => ({}));
+  const items: (Partial<Record<"public_url" | "seo_url" | "slug" | "start_date" | "end_date" | "region" | "prize_amount" |
+    "title" | "name" | "description" | "about_opportunity" | "short_description" | "location" | "city" | "banner_mobile" | "logoUrl2" | "logoUrl", string>> & {
+    id: number | string; regnRequirements?: { start_regn_dt?: string; end_regn_dt?: string }; filters?: { type: string; name: string }[];
+    prizes?: { cash: number }[]; organisation?: { name: string }; company?: { name: string }; team_min_size?: number; team_max_size?: number;
+  })[] = json?.data?.data || json?.data || [];
+  return items.map((h): NormalizedListing => {
     const url = h.public_url || h.seo_url ||
       (h.slug ? `https://unstop.com/hackathons/${h.slug}-${h.id}` : "https://unstop.com/hackathons");
     const start = isoOrEmpty(h.start_date || h.regnRequirements?.start_regn_dt);
@@ -238,8 +254,8 @@ async function adapterUnstop(): Promise<NormalizedListing[]> {
     const mode: NormalizedListing["mode"] = region.includes("online") ? "online"
       : region.includes("offline") ? "offline" : "hybrid";
     const themes = (h.filters || [])
-      .filter((f: any) => f?.type === "category" || f?.type === "tag")
-      .map((f: any) => f?.name).filter(Boolean);
+      .filter((f: { type: string }) => f?.type === "category" || f?.type === "tag")
+      .map((f: { name: string }) => f?.name).filter(Boolean);
     const prizeText = h.prizes?.[0]?.cash ? `INR ${h.prizes[0].cash}` : (h.prize_amount || null);
     return {
       source_slug: "unstop",
@@ -314,7 +330,7 @@ async function adapterReskilll(): Promise<NormalizedListing[]> {
       description: (desc || title).slice(0, 800),
       organizer: "Reskilll",
       status: deriveStatus(start, end),
-      mode: (modeM?.[1].toLowerCase() as any) || "hybrid",
+      mode: (modeM?.[1].toLowerCase() as NormalizedListing["mode"]) || "hybrid",
       city: cityM?.[1] || null,
       country: "India",
       themes: [],
@@ -371,7 +387,7 @@ async function adapterFirecrawlList(source_slug: string, url: string): Promise<N
     });
     if (!res.ok) return [];
     const data = await res.json();
-    const list: any[] = data?.data?.json?.hackathons || data?.json?.hackathons || [];
+    const list: (Partial<NormalizedListing> & { title: string; registration_url: string })[] = data?.data?.json?.hackathons || data?.json?.hackathons || [];
     const now = new Date().toISOString();
     return list.map((h): NormalizedListing => ({
       source_slug,
@@ -382,7 +398,7 @@ async function adapterFirecrawlList(source_slug: string, url: string): Promise<N
       organizer: h.organizer || source_slug,
       status: "upcoming",
       mode: (["online", "offline", "hybrid"].includes((h.mode || "").toLowerCase())
-        ? (h.mode.toLowerCase()) : "hybrid") as any,
+        ? (h.mode?.toLowerCase()) : "hybrid") as NormalizedListing["mode"],
       city: h.city || null,
       country: "India",
       themes: h.themes || [],
@@ -422,7 +438,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 }
 
 async function runSource(
-  admin: ReturnType<typeof createClient>, slug: string,
+  admin: SupabaseClient, slug: string,
   meta: { trigger: "cron" | "admin"; triggeredBy: string | null },
 ) {
   const adapter = SOURCE_ADAPTERS[slug];
@@ -455,10 +471,10 @@ async function runSource(
 
     // What we already know about these listings (so unchanged ones are not sent to the model again).
     const ids = rawListings.map((l) => l.external_id).filter(Boolean);
-    const known = new Map<string, { id: string; ai_meta: any }>();
+    const known = new Map<string, { id: string; ai_meta: { input_hash?: string; result?: AiResult } | null }>();
     for (let i = 0; i < ids.length; i += 200) {
       const { data } = await admin.from("hackathons").select("id, external_id, ai_meta").eq("source_slug", slug).in("external_id", ids.slice(i, i + 200));
-      (data || []).forEach((r: any) => known.set(r.external_id, { id: r.id, ai_meta: r.ai_meta }));
+      (data || []).forEach((r) => known.set(r.external_id, { id: r.id, ai_meta: r.ai_meta }));
     }
 
     const aiKey = Deno.env.get("LOVABLE_API_KEY");
@@ -494,13 +510,13 @@ async function runSource(
         } else if (aiKey && aiBudget > 0 && !aiPaused && (aiSpendOk ??= await aiSpendOpen(admin))) {
           aiBudget--;
           try {
-            ai = await classifyWithAI({ title: l0.title, description: l0.description, organizer: l0.organizer, tags: l0.tags }, aiKey, fetch as any);
+            ai = await classifyWithAI({ title: l0.title, description: l0.description, organizer: l0.organizer, tags: l0.tags }, aiKey, fetch);
             aiDone++;
-          } catch (e: any) {
+          } catch (e) {
             aiFailed++;                                      // never fatal: the keyword rules below still run
             // the gateway says "slow down" (429) or "out of credits" (402): stop asking for the rest of this run
-            if (/gateway (429|402)/.test(String(e?.message || e))) { aiPaused = true; notes.push(`AI paused for this run: ${String(e?.message || e)}`); }
-            if (aiFailed <= 3) errorDetails.push({ external_id: l0.external_id, title: l0.title, error: `AI classification failed (keyword fallback used): ${String(e?.message || e)}` });
+            if (/gateway (429|402)/.test(String(e instanceof Error ? e.message : e))) { aiPaused = true; notes.push(`AI paused for this run: ${String(e instanceof Error ? e.message : e)}`); }
+            if (aiFailed <= 3) errorDetails.push({ external_id: l0.external_id, title: l0.title, error: `AI classification failed (keyword fallback used): ${String(e instanceof Error ? e.message : e)}` });
           }
         }
       }
@@ -559,7 +575,7 @@ async function runSource(
       if (error) {
         // a different listing already owns this title+organizer fingerprint: that is a duplicate, not a failure
         skipped++;
-        if ((error as any).code === "23505" && /dedupe_hash/.test(error.message)) {
+        if (error.code === "23505" && /dedupe_hash/.test(error.message)) {
           duplicates++;
           if (duplicates <= 3) notes.push(`duplicate of an existing listing (kept the first): ${l.title}`);
           continue;
@@ -573,10 +589,10 @@ async function runSource(
     // Anything this source used to list but no longer returns is marked stale (never deleted). Only on a successful run.
     try {
       const { data: m } = await admin.rpc("mark_source_missing", { _source: slug, _seen: rawListings.map((l) => l.external_id).filter(Boolean) });
-      staleMarked = Number((m as any)?.missed || 0);
-      if ((m as any)?.skipped) notes.push(`stale check skipped: ${(m as any).skipped}`);
-    } catch (e: any) {
-      notes.push(`stale check failed: ${String(e?.message || e)}`);
+      staleMarked = Number(m?.missed || 0);
+      if (m?.skipped) notes.push(`stale check skipped: ${m.skipped}`);
+    } catch (e) {
+      notes.push(`stale check failed: ${String(e instanceof Error ? e.message : e)}`);
     }
 
     await admin.from("hackathon_ingestion_runs").update({
@@ -593,8 +609,8 @@ async function runSource(
       last_run_at: new Date().toISOString(), last_status: "success",
     }).eq("slug", slug);
     return { slug, run_id: run!.id, ok: true, inserted, updated, skipped, seen, ai_classified: aiDone, ai_failed: aiFailed, stale_marked: staleMarked, duration_ms: Date.now() - started };
-  } catch (e: any) {
-    const message = String(e?.message || e);
+  } catch (e) {
+    const message = String(e instanceof Error ? e.message : e);
     await admin.from("hackathon_ingestion_runs").update({
       status: "error", finished_at: new Date().toISOString(), error: message,
       error_details: [{ error: message }],
@@ -610,7 +626,7 @@ async function runSource(
 }
 
 /** Is AI spending open right now? Same gate every AI request passes (migration 20261123100000). Closed => keyword classification only. */
-async function aiSpendOpen(admin: any): Promise<boolean> {
+async function aiSpendOpen(admin: SupabaseClient): Promise<boolean> {
   const id = crypto.randomUUID();
   try {
     const { data, error } = await admin.rpc("ai_spend_begin", { _request_id: id, _provider: "lovable-gateway" });
@@ -654,7 +670,7 @@ Deno.serve(withCors(async (req) => {
     trigger = "admin"; triggeredBy = uid;
   }
 
-  let body: any = {};
+  let body: { sources?: unknown } = {};
   try { body = await req.json(); } catch { /* no body */ }
   const requested: string[] | undefined = Array.isArray(body?.sources) ? body.sources.filter((s: unknown) => typeof s === "string") : undefined;
 
@@ -662,17 +678,17 @@ Deno.serve(withCors(async (req) => {
     .from("hackathon_sources")
     .select("slug")
     .eq("is_active", true);
-  const slugs = (sources || []).map((s: any) => s.slug).filter((s: string) => SOURCE_ADAPTERS[s]);
+  const slugs = (sources || []).map((s) => s.slug).filter((s: string) => SOURCE_ADAPTERS[s]);
   const toRun = requested?.length ? slugs.filter((s: string) => requested.includes(s)) : slugs;
 
   // Each source runs on its own: one failing, timing out or returning nothing never affects the others.
   const results = await Promise.all(toRun.map((s: string) =>
-    runSource(admin, s, { trigger, triggeredBy }).catch((e: any) => ({ slug: s, ok: false, error: String(e?.message || e) }))));
+    runSource(admin, s, { trigger, triggeredBy }).catch((e) => ({ slug: s, ok: false, error: String(e instanceof Error ? e.message : e) }))));
 
   // Statuses and scores are refreshed right after new data lands (the scheduler also does this every 30 minutes).
   let maintenance = "ok";
   try { const { error } = await admin.rpc("hackradar_maintenance"); if (error) maintenance = error.message; }
-  catch (e: any) { maintenance = String(e?.message || e); }
+  catch (e) { maintenance = String(e instanceof Error ? e.message : e); }
 
-  return reply({ ok: results.every((r: any) => r.ok !== false), trigger, maintenance, results });
+  return reply({ ok: results.every((r) => r.ok !== false), trigger, maintenance, results });
 }));

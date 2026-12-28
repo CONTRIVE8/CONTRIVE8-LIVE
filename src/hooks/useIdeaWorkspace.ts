@@ -146,7 +146,7 @@ export function useIdeaWorkspaces() {
 }
 
 export interface DetailMeta { version: number; updated_by: string | null; updated_at: string | null }
-interface DetailsData { map: Record<string, any>; meta: Record<string, DetailMeta> }
+interface DetailsData { map: Record<string, Record<string, string>>; meta: Record<string, DetailMeta> }
 const NO_DETAILS: DetailsData = { map: {}, meta: {} };
 
 /** Tracks "saving / saved / error" for the indicator, and fades "saved" back to nothing. */
@@ -244,7 +244,7 @@ export function useWorkspaceDetail(workspaceId: string | undefined) {
       const { data, error } = await db.from("idea_details").select("section, data, version, updated_by, updated_at").eq("workspace_id", workspaceId);
       if (error) throw error;
       const out: DetailsData = { map: {}, meta: {} };
-      (data ?? []).forEach((d: any) => { out.map[d.section] = d.data; out.meta[d.section] = { version: d.version ?? 1, updated_by: d.updated_by ?? null, updated_at: d.updated_at ?? null }; });
+      (data ?? []).forEach((d) => { out.map[d.section] = d.data; out.meta[d.section] = { version: d.version ?? 1, updated_by: d.updated_by ?? null, updated_at: d.updated_at ?? null }; });
       return out;
     },
     enabled: !!workspaceId,
@@ -254,11 +254,11 @@ export function useWorkspaceDetail(workspaceId: string | undefined) {
 
   /** Saves a section against the version it was based on. If someone saved first the call fails with a conflict and nothing is overwritten. */
   const saveDetail = useMutation({
-    mutationFn: async ({ section, data, expectedVersion }: { section: string; data: any; expectedVersion?: number | null }) => track(async () => {
+    mutationFn: async ({ section, data, expectedVersion }: { section: string; data: Record<string, string>; expectedVersion?: number | null }) => track(async () => {
       if (!workspaceId) throw new Error("No workspace");
       const cached = qc.getQueryData<DetailsData>(["workspace-details", workspaceId]);
       const expected = expectedVersion !== undefined ? expectedVersion : (cached?.meta[section]?.version ?? null);
-      return rpc<{ section: string; data: any; version: number; updated_by: string | null; updated_at: string }>("save_workspace_section", {
+      return rpc<{ section: string; data: Record<string, string>; version: number; updated_by: string | null; updated_at: string }>("save_workspace_section", {
         _ws: workspaceId, _section: section, _data: data, _expected_version: expected,
       });
     }),
@@ -282,7 +282,7 @@ export function useWorkspaceDetail(workspaceId: string | undefined) {
       if (!workspaceId) return [];
       const { data, error } = await supabase.from("idea_tasks").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false });
       if (error) throw error;
-      return data as any[];
+      return data;
     },
     enabled: !!workspaceId,
   });
@@ -316,8 +316,8 @@ export function useWorkspaceDetail(workspaceId: string | undefined) {
 
   /** Updates carry the task's version: if a teammate changed it meanwhile the update is refused and the fresh copy is loaded. */
   const updateTask = useMutation({
-    mutationFn: async ({ id, ...updates }: { id: string; [key: string]: any }) => track(async () => {
-      const cached = qc.getQueryData<any[]>(["workspace-tasks", workspaceId])?.find((t) => t.id === id);
+    mutationFn: async ({ id, ...updates }: { id: string; [key: string]: unknown }) => track(async () => {
+      const cached = qc.getQueryData<{ id: string; version?: number }[]>(["workspace-tasks", workspaceId])?.find((t) => t.id === id);
       const { data, error } = await db.from("idea_tasks").update({ ...updates, ...(cached?.version != null ? { version: cached.version } : {}) }).eq("id", id).select("id");
       if (error) throw error;
       if (!data || data.length === 0) throw new Error("You don't have permission to change this task.");
@@ -359,7 +359,7 @@ export function useWorkspaceDetail(workspaceId: string | undefined) {
       if (!workspaceId) return [];
       const { data, error } = await supabase.from("idea_documents").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false });
       if (error) throw error;
-      return data as any[];
+      return data;
     },
     enabled: !!workspaceId,
   });
@@ -416,10 +416,10 @@ export function useWorkspaceDetail(workspaceId: string | undefined) {
       if (!workspaceId) return [];
       const { data, error } = await supabase.from("idea_feedback").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false });
       if (error) throw error;
-      const userIds = [...new Set(data.map((f: any) => f.user_id))];
+      const userIds = [...new Set(data.map((f) => f.user_id))];
       const { data: profiles } = await supabase.from("profiles").select("id, full_name, avatar_url").in("id", userIds);
-      const profileMap = new Map(profiles?.map((p: any) => [p.id, p]) || []);
-      return data.map((f: any) => ({ ...f, author: profileMap.get(f.user_id) }));
+      const profileMap = new Map(profiles?.map((p) => [p.id, p]) || []);
+      return data.map((f) => ({ ...f, author: profileMap.get(f.user_id) }));
     },
     enabled: !!workspaceId,
   });
@@ -441,7 +441,7 @@ export function useWorkspaceDetail(workspaceId: string | undefined) {
       if (!workspaceId) return [];
       const { data, error } = await supabase.from("idea_validations").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false });
       if (error) throw error;
-      return data as any[];
+      return data;
     },
     enabled: !!workspaceId,
   });

@@ -10,11 +10,11 @@ import { formatDistanceToNow } from "date-fns";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { isConflictError } from "@/lib/teamWorkspace";
 
-type SaveInput = { section: string; data: any; expectedVersion?: number | null };
+type SaveInput = { section: string; data: Record<string, string>; expectedVersion?: number | null };
 interface Meta { version: number; updated_by: string | null; updated_at: string | null }
 interface Props {
-  details: Record<string, any>;
-  saveDetail: UseMutationResult<any, Error, SaveInput>;
+  details: Record<string, Record<string, string>>;
+  saveDetail: UseMutationResult<unknown, Error, SaveInput>;
   /** version / last editor per section, from the database */
   detailMeta?: Record<string, Meta>;
   canEdit?: boolean;
@@ -23,7 +23,7 @@ interface Props {
 }
 
 type Field = { key: string; label: string; type: "input" | "textarea" };
-const toForm = (fields: Field[], data: any) => fields.reduce((acc, f) => ({ ...acc, [f.key]: data?.[f.key] || "" }), {} as Record<string, string>);
+const toForm = (fields: Field[], data: Record<string, string>) => fields.reduce((acc, f) => ({ ...acc, [f.key]: data?.[f.key] || "" }), {} as Record<string, string>);
 
 /**
  * One section = one shared record. The form remembers which version it was loaded at. If a teammate saves meanwhile:
@@ -31,8 +31,8 @@ const toForm = (fields: Field[], data: any) => fields.reduce((acc, f) => ({ ...a
  *  - form with my unsaved edits: nothing is overwritten - a banner offers "Load their version" or "Overwrite with mine".
  */
 function DetailSection({ section, label, fields, data, meta, onSave, isSaving, canEdit, who }: {
-  section: string; label: string; fields: Field[]; data: any; meta?: Meta; canEdit: boolean; who: string | null;
-  onSave: (section: string, data: any, expectedVersion: number | null) => Promise<void>; isSaving: boolean;
+  section: string; label: string; fields: Field[]; data: Record<string, string>; meta?: Meta; canEdit: boolean; who: string | null;
+  onSave: (section: string, data: Record<string, string>, expectedVersion: number | null) => Promise<void>; isSaving: boolean;
 }) {
   const serverVersion = meta?.version ?? null;
   const [form, setForm] = useState<Record<string, string>>(() => toForm(fields, data));
@@ -103,7 +103,7 @@ function DetailSection({ section, label, fields, data, meta, onSave, isSaving, c
 }
 
 export function WorkspaceDetails({ details, saveDetail, detailMeta = {}, canEdit = true, nameOf }: Props) {
-  const handleSave = async (section: string, data: any, expectedVersion: number | null) => {
+  const handleSave = async (section: string, data: Record<string, string>, expectedVersion: number | null) => {
     await saveDetail.mutateAsync({ section, data, expectedVersion });
   };
 

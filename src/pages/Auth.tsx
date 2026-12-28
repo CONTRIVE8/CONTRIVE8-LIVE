@@ -92,12 +92,13 @@ export default function Auth() {
       return;
     }
     setUsernameStatus("checking");
+    let active = true;
     const timeout = setTimeout(async () => {
       const available = await checkUsernameAvailable(value);
-      setUsernameStatus(available ? "available" : "taken");
+      if (active) setUsernameStatus(available ? "available" : "taken");
     }, 500);
-    return () => clearTimeout(timeout);
-  }, [watchedUsername]);
+    return () => { active = false; clearTimeout(timeout); };
+  }, [watchedUsername, checkUsernameAvailable]);
 
   const forgotPasswordForm = useForm<ForgotPasswordFormData>({
     resolver: zodResolver(forgotPasswordSchema),

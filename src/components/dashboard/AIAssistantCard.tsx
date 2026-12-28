@@ -18,7 +18,7 @@ export function AIAssistantCard({ delay = 0, to = "/dashboard/ai/mentor" }: AIAs
   const busy = pending || clicked;
   const open = () => {
     setClicked(true);
-    startTransition(() => navigate(to));
+    startTransition(() => { void navigate(to); });
   };
   return (
     <motion.div

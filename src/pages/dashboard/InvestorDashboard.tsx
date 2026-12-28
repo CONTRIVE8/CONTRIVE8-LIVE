@@ -158,7 +158,7 @@ export default function InvestorDashboard() {
               {Object.entries(mockInvestorPipeline).map(([stage, items]) => (
                 <div key={stage} className="rounded-lg bg-secondary/30 p-3">
                   <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{stage}</p>
-                  <p className="text-2xl font-bold text-foreground mt-1">{(items as any[]).length}</p>
+                  <p className="text-2xl font-bold text-foreground mt-1">{(items).length}</p>
                 </div>
               ))}
             </div>
@@ -204,7 +204,7 @@ export default function InvestorDashboard() {
   );
 }
 
-function QuickLink({ to, icon: Icon, title, desc }: { to: string; icon: any; title: string; desc: string }) {
+function QuickLink({ to, icon: Icon, title, desc }: { to: string; icon: import("lucide-react").LucideIcon; title: string; desc: string }) {
   return (
     <Link to={to} className="group p-5 rounded-md border border-border/50 bg-card/60 hover:bg-secondary/40 hover:border-primary/30 transition-all flex items-center gap-4">
       <div className="p-3 rounded-md bg-primary/10"><Icon className="h-5 w-5 text-primary" /></div>
