@@ -33,10 +33,11 @@ export function useCiosHistory(workspaceId: string | null) {
 
 /** One full snapshot (inputs and result) on demand. */
 export function useCiosEvaluation(id: string | null) {
+  const {user}=useAuth();
   return useQuery({
-    queryKey: ["cios-evaluation", id], enabled: !!id, staleTime: Infinity, // a snapshot never changes
+    queryKey: ["cios-evaluation",user?.id,id], enabled: !!user && !!id, staleTime: 0, // a snapshot never changes
     queryFn: async (): Promise<EvalRecord> => {
-      const { data, error } = await table().select("id, created_at, framework_id, framework_version, formula_version, benchmark_version, status, final_score, inputs, result").eq("id", id).single();
+      const { data, error } = await table().select("id, workspace_id, user_id, created_at, framework_id, framework_version, formula_version, benchmark_version, status, final_score, inputs, result").eq("id", id).single();
       if (error) throw new Error(error.message);
       return data as EvalRecord;
     },
@@ -65,7 +66,7 @@ export function useLatestCiosEvaluation(workspaceId: string | null, workspaceUpd
   return useQuery({
     queryKey: ["cios-latest", user?.id, workspaceId ?? "none"], enabled: !!user,
     queryFn: async (): Promise<(EvalRecord & { stale: boolean }) | null> => {
-      const { data, error } = await scope(table().select("id, created_at, framework_id, framework_version, formula_version, benchmark_version, status, final_score, inputs, result"), user!.id, workspaceId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      const { data, error } = await scope(table().select("id, workspace_id, user_id, created_at, framework_id, framework_version, formula_version, benchmark_version, status, final_score, inputs, result"), user!.id, workspaceId).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (error || !data) return null;
       return data as EvalRecord & { stale: boolean };
     },

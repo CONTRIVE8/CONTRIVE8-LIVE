@@ -111,3 +111,9 @@ export function planRoadmap(tasks: RoadmapTask[]): Calc<{ order: ScheduledTask[]
   }
   return { ok: true, totalDays: total, criticalPath: path, order: sorted.map((t) => ({ ...t, start: start.get(t.id) as number, finish: finish.get(t.id) as number, critical: critical.has(t.id) })) };
 }
+
+export function cashPosition(cash?:number,inflows?:number,outflows?:number){
+ const net=num(inflows)&&num(outflows)&&inflows>=0&&outflows>=0?outflows-inflows:null;
+ const months=net!=null&&net>0&&num(cash)&&cash>=0?cash/net:null;
+ return {burn:net!=null&&num(round2(net))?round2(net):null,runway:months!=null&&num(round2(months))?round2(months):null};
+}

@@ -1,3 +1,4 @@
+import { CiosPilotReport } from "./CiosPilotReport";
 // The full CIOS report. It only DISPLAYS what the deterministic engine returned (result.*); it calculates no score of its own.
 // "Not calculated" (missing, invalid or undefined) is always shown differently from a score of 0.
 import { useMemo, useState } from "react";
@@ -76,6 +77,10 @@ function SubNodes({ ids, nodes }: { ids: string[]; nodes: Record<string, CiosNod
 }
 
 export function CiosReport({ result, inputs, savedAt }: { result: CiosResult; inputs?: CiosInputs | null; savedAt?: string | null }) {
+  if(result.pilotEvidence)return <CiosPilotReport result={result} inputs={inputs} savedAt={savedAt}/>;
+  return <LegacyReport result={result} inputs={inputs} savedAt={savedAt}/>;
+}
+function LegacyReport({result,inputs,savedAt}:{result:CiosResult;inputs?:CiosInputs|null;savedAt?:string|null}){
   const [showNodes, setShowNodes] = useState(false);
   const summary = useMemo(() => executiveSummary(result), [result]);
   const plan = useMemo(() => improvementPlan(result), [result]);

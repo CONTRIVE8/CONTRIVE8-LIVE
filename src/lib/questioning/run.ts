@@ -2,7 +2,7 @@
 import { evaluateCios, type CiosInputs, type CiosResult, type EvidenceSourceId } from "@/lib/cios/engine";
 import { failed, priceChangeScenario, unitEconomics } from "@/lib/strategy/finance";
 import { describeAnswer, hasValue, numberOf, withKnownAnswers, visibleFields, chosenIds } from "./engine";
-import { TASK_SPECS } from "./specs";
+import { taskSpec,modeFor,pilotAnswers } from "./pilot";
 import type { AnswerMap, TaskContext, TaskSpec, TaskType } from "./types";
 
 const CRORE = 1e7;
@@ -101,7 +101,8 @@ export function summarizeAnswers(spec: TaskSpec, answers: AnswerMap, ctx: TaskCo
 }
 
 export function runTask(type: TaskType, rawAnswers: AnswerMap, ctx: TaskContext, request = "", engine: typeof evaluateCios = evaluateCios): TaskRun {
-  const spec = TASK_SPECS[type];
+  const spec = taskSpec(type,request);
+  const mode=type==="cios_evaluation"?modeFor(request):undefined;
   const answers = withKnownAnswers(spec, rawAnswers, ctx, request);
   const provided = summarizeAnswers(spec, rawAnswers, ctx);
   const skipped = visibleFields(spec, answers, ctx).filter((f) => !hasValue(answers[f.id])).map((f) => f.label);
@@ -109,10 +110,33 @@ export function runTask(type: TaskType, rawAnswers: AnswerMap, ctx: TaskContext,
   const base = { providedAnswers: provided, unanswered: skipped };
 
   if (spec.engine === "cios" || spec.engine === "market") {
-    const ciosInputs = buildCiosInputs(spec, answers, ctx);
+    const confirmed=mode?Object.fromEntries(visibleFields(spec,answers,ctx).filter(f=>answers[f.id]?.source==="user" && hasValue(answers[f.id])).map(f=>[f.id,answers[f.id]])):answers;
+    const ciosInputs = buildCiosInputs(spec, confirmed, ctx);
+    if(mode) Object.assign(ciosInputs,pilotAnswers(spec,confirmed));
     let res: CiosResult;
-    try { res = engine(ciosInputs); }
+    try { res = mode?engine(ciosInputs,{pilot:true,approvedDecisionIds:[]}):engine(ciosInputs); }
     catch (e) { return { ok: false, error: `The CIOS calculation failed: ${e instanceof Error ? e.message : "unknown error"}. Your answers are saved; nothing was recorded as a completed evaluation.`, data: null, llmContext: {}, userSummary: "Evaluate my startup with CIOS", assumptions }; }
+    if (mode)
+      return {
+        ok: true,
+        data: { kind: "cios", result: res, inputs: ciosInputs },
+        assumptions,
+        userSummary: spec.title,
+        llmContext: {
+          // Never forward raw claim narratives, documents or reviewer material to the model.
+          mode,
+          stage: ["idea","prototype","mvp","pre_seed","seed","growth"].includes(ciosInputs.stage ?? "") ? ciosInputs.stage : null,
+          framework: res.framework.name,
+          source: "Founder inputs only. No external search or community feed is connected.",
+          engine: "CIOS pilot",
+          assessment: res.framework.score,
+          dimensions: res.dimensions,
+          confidence: res.confidence.score,
+          missing: res.framework.missing,
+          policy:
+            "Use only computed values. Describe unknowns and one concrete validation experiment. Never infer evidence, readiness or a probability of success.",
+        },
+      };
     if (spec.engine === "market") {
       const n = (k: string) => numberOf(answers, k);
       const rpc = n("revenuePerCustomer");

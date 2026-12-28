@@ -6,6 +6,7 @@ export type AnswerMap = Record<string, Answer>;
 
 /** What the assistant already knows from saved records (never typed by the user in this task). */
 export interface TaskContext {
+  workspaceId?:string|null;
   startupName?: string; startupDescription?: string; targetUsers?: string; industry?: string; stage?: string;
   workspace?: { idea_name?: string; one_liner?: string | null; domain?: string; stage?: string } | null;
   /** Latest saved CIOS result for this startup, when one exists. */
@@ -19,6 +20,7 @@ export interface TaskContext {
 }
 
 export interface Answer {
+  portfolio?: import("../cios/pilotEvidence").Portfolio;
   /** chosen option ids (single or multi) */
   optionIds?: string[];
   /** free text: the "Other" text, or the whole answer for text fields */

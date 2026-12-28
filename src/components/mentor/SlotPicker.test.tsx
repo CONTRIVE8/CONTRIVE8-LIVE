@@ -12,8 +12,14 @@ import { SlotPicker } from "./SlotPicker";
 const slotIn = (days: number, hh = 10) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + days); d.setUTCHours(hh, 0, 0, 0); return d.toISOString(); };
 const base = (o: Partial<SlotsAnswer>): SlotsAnswer => ({ timezone: "UTC", bookable: true, slots: [], reason: null, has_hours: true, booking_window_days: 60, ...o });
 
-beforeEach(() => { h.loading = false; h.error = false; });
-afterEach(cleanup);
+beforeEach(() => {
+  // Keep both slot dates in the visible month, including on month-end CI runs.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 10, 12));
+  h.loading = false;
+  h.error = false;
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("SlotPicker", () => {
   it("a mentor with no hours: explains why and offers a message, no dead calendar", () => {
@@ -41,13 +47,30 @@ describe("SlotPicker", () => {
     render(<SlotPicker mentorId="m" duration={30} value={null} onChange={onChange} />);
     const grid = screen.getByRole("grid");
     const enabled = Array.from(grid.querySelectorAll("button")).filter((b) => !(b as HTMLButtonElement).disabled);
-    expect(enabled.length).toBeGreaterThanOrEqual(2);   // the dates (a slot near month end can fall in next month's grid, so >=)
+    expect(enabled).toHaveLength(2);
     // the first date with times is opened for you, so its times are already listed
     const times = screen.getByRole("group", { name: "Available times" }).querySelectorAll("button");
     expect(times.length).toBeGreaterThanOrEqual(1);
     fireEvent.click(times[0]);
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(typeof onChange.mock.calls[0][0]).toBe("string");
+  });
+  it("shows the next year's slots only after moving to January", () => {
+    vi.setSystemTime(new Date(2026, 11, 28, 12));
+    const december = new Date(2026, 11, 30, 10).toISOString();
+    const january = new Date(2027, 0, 2, 10).toISOString();
+    h.answer = base({ slots: [december, january] });
+    const onChange = vi.fn();
+    render(<SlotPicker mentorId="m" duration={30} value={null} onChange={onChange} />);
+    const available = () => screen.getByRole("grid").querySelectorAll("button:enabled");
+    expect(available()).toHaveLength(1);
+    expect(available()[0].textContent).toBe("30");
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+    expect(available()).toHaveLength(1);
+    expect(available()[0].textContent).toBe("2");
+    fireEvent.click(available()[0]);
+    fireEvent.click(screen.getByRole("group", { name: "Available times" }).querySelectorAll("button")[0]);
+    expect(onChange).toHaveBeenCalledWith(january);
   });
   it("the selected time is highlighted (aria-pressed)", () => {
     const s = slotIn(2, 10);

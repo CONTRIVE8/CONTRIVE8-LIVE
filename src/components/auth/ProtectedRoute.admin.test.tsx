@@ -23,7 +23,8 @@ import { ProtectedRoute } from "./ProtectedRoute";
 function visit(path: string) {
   const el = document.createElement("div");
   document.body.appendChild(el);
-  act(() => createRoot(el).render(
+  const root = createRoot(el);
+  act(() => root.render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route element={<ProtectedRoute />}>
@@ -34,7 +35,10 @@ function visit(path: string) {
       </Routes>
     </MemoryRouter>,
   ));
-  return el.textContent;
+  const text = el.textContent;
+  act(() => root.unmount());
+  el.remove();
+  return text;
 }
 
 beforeEach(() => { document.body.innerHTML = ""; h.role = "admin"; h.roleLoadFailed = false; });

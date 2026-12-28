@@ -33,10 +33,12 @@ describe("decideMfaStep", () => {
 
 describe("AdminMfaGate", () => {
   beforeEach(() => {
-    (globalThis as any).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };   // the code-entry field measures itself
+    // jsdom has no layout or hit testing for the OTP password manager badge.
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    if (!document.elementFromPoint) document.elementFromPoint = () => null;
     for (const f of Object.values(h)) f.mockReset();
   });
-  afterEach(cleanup);
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
   it("renders the admin area only after verification", async () => {
     h.levels.mockResolvedValue({ currentLevel: "aal2", nextLevel: "aal2", verifiedTotp: 1 });
