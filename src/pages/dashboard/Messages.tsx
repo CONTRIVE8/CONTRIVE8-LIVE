@@ -1,5 +1,5 @@
 import { profilePath } from "@/lib/profileRules";
-import { Fragment, useState, useEffect, useRef } from "react";
+import { useCallback, Fragment, useState, useEffect, useRef } from "react";
 import { useLocation, Link } from "react-router-dom";
 import { MessageSquare, Send, Search, MoreVertical, Paperclip, Smile, Check, CheckCheck, Plus, Loader2, ArrowLeft, PenSquare, Users, UserPlus, LogOut, Copy, Trash2, Forward, X, Star, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -185,7 +185,7 @@ export default function Messages() {
     if (lastMessage?.sender_id === user?.id || nearBottom) {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [lastMessageId, selectedConversationId]);
+  }, [lastMessageId, lastMessage?.sender_id, user?.id, selectedConversationId]);
 
   // Load older messages (keeping your place on screen).
   const handleLoadOlder = async () => {
@@ -237,22 +237,7 @@ export default function Messages() {
     if (userSearchQuery.length >= 2) {
       searchUsers(userSearchQuery);
     }
-  }, [userSearchQuery]);
-
-  // Handle route state for auto-starting a conversation. Each navigation is handled once (the effect can run twice, e.g. in
-  // StrictMode or when the router replaces the state), and the server reuses the pair's existing chat anyway.
-  const handledStartRef = useRef<string | null>(null);
-  useEffect(() => {
-    const state = location.state as { startConversationWith?: string } | null;
-    if (state?.startConversationWith) {
-      const key = `${location.key}:${state.startConversationWith}`;
-      if (handledStartRef.current === key) return;
-      handledStartRef.current = key;
-      handleStartConversation(state.startConversationWith);
-      // Clear the state to prevent re-triggering
-      window.history.replaceState({}, document.title);
-    }
-  }, [location.state]);
+  }, [userSearchQuery, searchUsers]);
 
   const filteredConversations = filterConversations(uniqueById(conversations), conversationFilter, searchQuery);
 
@@ -311,7 +296,7 @@ export default function Messages() {
     if (problem) toast({ variant: "destructive", title: "Can't attach that file", description: problem });
   };
 
-  const handleStartConversation = async (userId: string) => {
+  const handleStartConversation = useCallback(async (userId: string) => {
     try {
       const conversation = await createConversation.mutateAsync([userId]);
       setSelectedConversationId(conversation.id);
@@ -322,7 +307,22 @@ export default function Messages() {
       // e.g. "This person is not accepting messages from you" (their privacy setting), or a network problem
       toast({ variant: "destructive", title: "Couldn't start the chat", description: errorMessage(error, "Check your connection and try again.") });
     }
-  };
+  }, [createConversation, toast]);
+
+  // Handle route state for auto-starting a conversation. Each navigation is handled once (the effect can run twice, e.g. in
+  // StrictMode or when the router replaces the state), and the server reuses the pair's existing chat anyway.
+  const handledStartRef = useRef<string | null>(null);
+  useEffect(() => {
+    const state = location.state as { startConversationWith?: string } | null;
+    if (state?.startConversationWith) {
+      const key = `${location.key}:${state.startConversationWith}`;
+      if (handledStartRef.current === key) return;
+      handledStartRef.current = key;
+      handleStartConversation(state.startConversationWith);
+      // Clear the state to prevent re-triggering
+      window.history.replaceState({}, document.title);
+    }
+  }, [location.state, location.key, handleStartConversation]);
 
   const toggleGroupUser = (userId: string) => {
     setSelectedGroupUserIds((prev) =>

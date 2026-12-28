@@ -1,3 +1,5 @@
+import type { useWorkspaceDetail } from "@/hooks/useIdeaWorkspace";
+type WorkspaceData = ReturnType<typeof useWorkspaceDetail>;
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -8,7 +10,7 @@ import { formatDistanceToNow } from "date-fns";
 import { UseMutationResult } from "@tanstack/react-query";
 
 interface Props {
-  feedback: any[];
+  feedback: WorkspaceData["feedback"];
   addFeedback: UseMutationResult<void, Error, string>;
   canEdit?: boolean;
 }

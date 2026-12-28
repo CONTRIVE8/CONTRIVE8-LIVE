@@ -29,14 +29,14 @@ export const reviewSchema = z
         z.object({
           id: z.string().min(1),
           weight: z.number().finite().positive().optional(),
-          quality: z.record(score).optional(),
+          quality: z.record(z.string(), score).optional(),
         }),
       )
       .min(1)
       .max(200),
     agreement: rating.optional(),
     consistency: rating.optional(),
-    ratings: z.record(rating).optional(),
+    ratings: z.record(z.string(), rating).optional(),
     readiness: reason.extend({ decision: z.string().trim().min(1) }).optional(),
   })
   .refine((r) => new Set(r.items.map((i) => i.id)).size === r.items.length);

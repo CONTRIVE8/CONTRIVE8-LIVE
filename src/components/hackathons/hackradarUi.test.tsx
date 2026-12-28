@@ -4,15 +4,15 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup, render, screen, fireEvent, waitFor } from "@/test/dom";
 
-const h = vi.hoisted(() => ({ record: vi.fn(async () => true), toast: vi.fn() }));
-vi.mock("@/hooks/useHackRadar", () => ({ recordHackathonEvent: (...a: unknown[]) => (h.record as any)(...a) }));
+const h = vi.hoisted(() => ({ record: vi.fn(async (..._args: unknown[]) => true), toast: vi.fn() }));
+vi.mock("@/hooks/useHackRadar", () => ({ recordHackathonEvent: (...a: unknown[]) => h.record(...a) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: h.toast }) }));
 // Radix menus need real pointer events; swap in plain elements so the item handlers can be exercised directly.
 vi.mock("@/components/ui/dropdown-menu", () => ({
-  DropdownMenu: ({ children }: any) => <div>{children}</div>,
-  DropdownMenuTrigger: ({ children }: any) => <>{children}</>,
-  DropdownMenuContent: ({ children }: any) => <div>{children}</div>,
-  DropdownMenuItem: ({ children, onSelect }: any) => <button onClick={() => onSelect?.()}>{children}</button>,
+  DropdownMenu: ({ children }: { children: React.ReactNode; onSelect?: () => void }) => <div>{children}</div>,
+  DropdownMenuTrigger: ({ children }: { children: React.ReactNode; onSelect?: () => void }) => <>{children}</>,
+  DropdownMenuContent: ({ children }: { children: React.ReactNode; onSelect?: () => void }) => <div>{children}</div>,
+  DropdownMenuItem: ({ children, onSelect }: { children: React.ReactNode; onSelect?: () => void }) => <button onClick={() => onSelect?.()}>{children}</button>,
 }));
 
 import RegisterButton from "./RegisterButton";
@@ -52,7 +52,7 @@ describe("RegisterButton", () => {
 describe("ShareMenu", () => {
   const hk = { id: "11111111-2222-3333-4444-555555555555", title: "Smart India Hack" };
   it("copy link: writes the canonical /hackradar/<id> URL, toasts 'Link copied!', then records the share", async () => {
-    const writeText = vi.fn(async () => {});
+    const writeText = vi.fn(async (_text: string) => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<ShareMenu hackathon={hk} />);
     expect(h.record).not.toHaveBeenCalled();                 // opening the menu counts for nothing
@@ -63,12 +63,12 @@ describe("ShareMenu", () => {
   });
   it("a failed copy does not count as a share", async () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn(async () => { throw new Error("denied"); }) }, configurable: true });
-    (document as any).execCommand = vi.fn(() => false);
+    document.execCommand = vi.fn(() => false);
     render(<ShareMenu hackathon={hk} />);
     fireEvent.click(screen.getByText("Copy link"));
     await waitFor(() => expect(h.toast).toHaveBeenCalled());
     expect(h.record).not.toHaveBeenCalled();
-    expect((h.toast.mock.calls[0][0] as any).variant).toBe("destructive");
+    expect(h.toast.mock.calls[0][0].variant).toBe("destructive");
   });
   it("WhatsApp opens WhatsApp with the canonical link, then records", () => {
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
@@ -80,7 +80,7 @@ describe("ShareMenu", () => {
     open.mockRestore();
   });
   it("native share: offered only when supported; cancelling is not a share", async () => {
-    const share = vi.fn(async () => { const e: any = new Error("x"); e.name = "AbortError"; throw e; });
+    const share = vi.fn(async () => { const e = new Error("x"); e.name = "AbortError"; throw e; });
     Object.defineProperty(navigator, "share", { value: share, configurable: true });
     render(<ShareMenu hackathon={hk} />);
     fireEvent.click(screen.getByText("Share…"));

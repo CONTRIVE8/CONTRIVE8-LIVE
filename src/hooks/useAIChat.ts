@@ -48,7 +48,7 @@ export function useAIChat() {
       if (currentSessionId) {
         await supabase
           .from("ai_chat_sessions")
-          .update({ messages: toSave as any, title: sessionTitle, updated_at: new Date().toISOString() })
+          .update({ messages: toSave as unknown as import("@/integrations/supabase/types").Json, title: sessionTitle, updated_at: new Date().toISOString() })
           .eq("id", currentSessionId);
       } else {
         const { data } = await supabase
@@ -57,7 +57,7 @@ export function useAIChat() {
             user_id: user.id,
             session_type: "mentor",
             title: sessionTitle,
-            messages: toSave as any,
+            messages: toSave as unknown as import("@/integrations/supabase/types").Json,
           })
           .select("id")
           .single();
@@ -78,7 +78,7 @@ export function useAIChat() {
         .single();
       if (error) throw error;
       if (data) {
-        setMessages(data.messages as any as Message[]);
+        setMessages(data.messages as unknown as Message[]);
         setCurrentSessionId(data.id);
       }
     } catch (err) {
@@ -157,7 +157,7 @@ export function useAIChat() {
       // Auto-save after each message exchange
       const finalMessages = [...messages, userMessage, { role: "assistant" as const, content: assistantContent }];
       setTimeout(() => saveSession(finalMessages), 500);
-    } catch (error: any) {
+    } catch (error) {
       devError("AI Chat error:", error);
       
       const errorMessage = error instanceof Error ? error.message : "Failed to send message";
@@ -304,7 +304,7 @@ export function usePitchFeedback() {
 
   const regeneratePitch = useCallback(async (params: {
     originalPitch: string;
-    feedback: any;
+    feedback: unknown;
     targetAudience?: string;
     fundingStage?: string;
   }) => {

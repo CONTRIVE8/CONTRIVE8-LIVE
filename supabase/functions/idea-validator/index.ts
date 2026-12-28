@@ -1,4 +1,3 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.90.1";
 import { guardModule } from "../_shared/aiConfig.ts";
 import { weightedScore, type ValidationWeights } from "../_shared/aiMath.ts";
@@ -29,7 +28,7 @@ function detectDomain(text: string): string {
   return "General";
 }
 
-function computeCVM(b: any, weights: ValidationWeights) {
+function computeCVM(b: Record<string, unknown>, weights: ValidationWeights) {
   const demand = Number(b.market_demand ?? b.demand ?? 0);
   const feas = Number(b.feasibility ?? 0);
   const innov = Number(b.innovation ?? 0);
@@ -42,7 +41,7 @@ function computeCVM(b: any, weights: ValidationWeights) {
   return { score, category, breakdown: { market_demand: demand, feasibility: feas, innovation: innov, scalability: scale } };
 }
 
-function computeRisk(breakdown: any, aiRisks: string[]) {
+function computeRisk(breakdown: ReturnType<typeof computeCVM>["breakdown"], aiRisks: string[]) {
   const flags: string[] = [];
   if (breakdown.market_demand < 50) flags.push("Low market demand");
   if (breakdown.feasibility < 60) flags.push("Feasibility concerns");
@@ -64,13 +63,13 @@ function computeClarity(text: string): number {
   return 90;
 }
 
-function computeCompleteness(details: any): number {
+function computeCompleteness(details: Record<string, unknown>): number {
   const sections = ["problem", "solution", "market", "users", "business_model"];
   const present = sections.filter((s) => details && details[s]).length;
   return Math.round((present / sections.length) * 100);
 }
 
-async function callGemini(ctx: ReqCtx, payload: any, apiKey: string) {
+async function callGemini(ctx: ReqCtx, payload: unknown, apiKey: string) {
   const resp = await gatewayFetch(ctx, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
@@ -113,15 +112,18 @@ function buildScorePayload(workspaceName: string, summary: string) {
   };
 }
 
-function parseTool(result: any) {
+function parseTool(result: { choices?: { message?: { tool_calls?: { function?: { arguments?: string } }[]; content?: string } }[] }) {
   const tc = result.choices?.[0]?.message?.tool_calls?.[0];
-  if (tc) return JSON.parse(tc.function.arguments);
+  if (tc) {
+    if (typeof tc.function?.arguments !== "string") throw new Error("Invalid scoring response");
+    return JSON.parse(tc.function.arguments);
+  }
   const c = result.choices?.[0]?.message?.content || "{}";
   return JSON.parse(c.replace(/```json\n?/g, "").replace(/```/g, ""));
 }
 
 // ---------- Handler ----------
-serve(withTelemetry({ feature: "idea-validator", kind: "ai" }, async (req, ctx) => {
+Deno.serve(withTelemetry({ feature: "idea-validator", kind: "ai" }, async (req, ctx) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
@@ -155,7 +157,7 @@ serve(withTelemetry({ feature: "idea-validator", kind: "ai" }, async (req, ctx) 
       .eq("key", cacheKey)
       .maybeSingle();
 
-    let parsed: any;
+    let parsed: Record<string, unknown> & { risks?: string[]; suggestions?: string[]; _consistency?: number };
     let fromCache = false;
     if (cached && new Date(cached.expires_at) > new Date()) {
       parsed = cached.output;

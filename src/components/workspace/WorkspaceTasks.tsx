@@ -1,3 +1,5 @@
+import type { useWorkspaceDetail } from "@/hooks/useIdeaWorkspace";
+type WorkspaceData = ReturnType<typeof useWorkspaceDetail>;
 import { useMemo, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { Card, CardContent } from "@/components/ui/card";
@@ -16,13 +18,13 @@ import { TASK_FILTERS, filterTasks, isDone, isTaskOverdue, personName, sortTasks
 
 interface Props {
   workspaceId: string;
-  tasks: any[];
+  tasks: WorkspaceData["tasks"];
   members: TeamMember[];
   assignees: Record<string, string[]>;
   currentUserId: string | undefined;
   canEdit: boolean;
-  createTask: UseMutationResult<void, Error, any>;
-  updateTask: UseMutationResult<void, Error, { id: string; [key: string]: any }>;
+  createTask: WorkspaceData["createTask"];
+  updateTask: WorkspaceData["updateTask"];
   deleteTask: UseMutationResult<void, Error, string>;
   setTaskAssignees: UseMutationResult<void, Error, { taskId: string; userIds: string[] }>;
 }

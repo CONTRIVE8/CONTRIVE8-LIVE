@@ -8,7 +8,7 @@ import { IdeaWorkspace } from "@/hooks/useIdeaWorkspace";
 
 interface Props {
   workspace: IdeaWorkspace;
-  details: Record<string, any>;
+  details: Record<string, unknown>;
 }
 
 export function WorkspaceBlockchain({ workspace, details }: Props) {

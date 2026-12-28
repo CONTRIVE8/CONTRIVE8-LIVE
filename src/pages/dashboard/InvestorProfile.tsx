@@ -151,7 +151,7 @@ export default function InvestorProfile() {
             <CardHeader><CardTitle className="text-base">Past Investments</CardTitle></CardHeader>
             <CardContent>
               <div className="space-y-2">
-                {investor.past_investments.map((inv: any, i: number) => (
+                {investor.past_investments.map((inv, i: number) => (
                   <div key={i} className="flex items-center justify-between p-3 rounded-lg bg-muted/30">
                     <span className="text-sm font-medium">{inv.company || inv.name || `Investment ${i + 1}`}</span>
                     {inv.amount && <span className="text-xs text-muted-foreground">{inv.amount}</span>}

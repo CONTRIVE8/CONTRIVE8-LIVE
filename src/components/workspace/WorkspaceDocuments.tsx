@@ -1,3 +1,5 @@
+import type { useWorkspaceDetail } from "@/hooks/useIdeaWorkspace";
+type WorkspaceData = ReturnType<typeof useWorkspaceDetail>;
 import { useRef, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -6,7 +8,7 @@ import { Upload, FileText, Trash2, ExternalLink, Loader2 } from "lucide-react";
 import { UseMutationResult } from "@tanstack/react-query";
 
 interface Props {
-  documents: any[];
+  documents: WorkspaceData["documents"];
   uploadDocument: UseMutationResult<void, Error, File>;
   deleteDocument: UseMutationResult<void, Error, { id: string; storage_path?: string | null; file_url?: string | null }>;
   /** short-lived signed link: the files live in a private bucket */
@@ -22,7 +24,7 @@ export function WorkspaceDocuments({ documents, uploadDocument, deleteDocument, 
   const { toast } = useToast();
   const [opening, setOpening] = useState<string | null>(null);
 
-  const open = async (doc: any) => {
+  const open = async (doc: WorkspaceData["documents"][number]) => {
     setOpening(doc.id);
     try { window.open(await signedDocumentUrl(doc), "_blank", "noopener,noreferrer"); }
     catch (e) { toast({ title: "Couldn't open the document", description: (e as Error).message, variant: "destructive" }); }

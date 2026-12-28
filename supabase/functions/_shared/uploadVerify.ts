@@ -31,7 +31,7 @@ export function sniff(b: Uint8Array): SniffedKind {
   if (b.length >= 4 && b[0] === 0x7f && ascii(b, 1, "ELF")) return "active";
   if (b.length >= 4 && (ascii(b, 0, "\xca\xfe\xba\xbe") || ascii(b, 0, "\xfe\xed\xfa"))) return "active";
   if (b.length >= 2 && ascii(b, 0, "#!")) return "active";
-  const head = new TextDecoder("utf-8", { fatal: false }).decode(b.slice(0, 512)).replace(/^﻿/, "").trimStart().toLowerCase();
+  const head = new TextDecoder("utf-8", { fatal: false }).decode(b.slice(0, 512)).replace(/^\uFEFF/, "").trimStart().toLowerCase();
   if (/^(<!doctype html|<html|<svg|<\?xml|<\?php|<script|<iframe|<body|<%)/.test(head)) return "active";
   if (/^webvtt/.test(head)) return "vtt";
   if (b.slice(0, 512).every((x) => x === 9 || x === 10 || x === 13 || (x >= 32 && x !== 127))) return "text";
@@ -78,7 +78,7 @@ export const DEFAULT_POLICIES: Record<string, UploadPolicy> = {
 /** Problems with the object NAME alone (no bytes needed). Returns a short reason code or null. Mirrors public.upload_name_problem(). */
 export function nameProblem(name: string): string | null {
   if (!name || name.length > 300) return "bad_length";
-  if (/[\u0000-\u001f\u007f\\]/.test(name)) return "bad_characters";
+  if (name.includes("\\") || Array.from(name).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) return "bad_characters";
   if (name.startsWith("/") || name.includes("//")) return "bad_path";
   const parts = name.split("/");
   if (parts.length > 8) return "too_deep";

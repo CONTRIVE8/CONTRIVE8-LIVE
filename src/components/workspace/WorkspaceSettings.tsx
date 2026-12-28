@@ -1,3 +1,5 @@
+import type { useWorkspaceDetail } from "@/hooks/useIdeaWorkspace";
+type WorkspaceData = ReturnType<typeof useWorkspaceDetail>;
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Archive, ArchiveRestore, ArrowRightLeft, Loader2, Lock, Save, Trash2 } from "lucide-react";
 import type { UseMutationResult } from "@tanstack/react-query";
@@ -18,7 +20,7 @@ interface Props {
   isAdmin: boolean;
   isOwner: boolean;
   archived: boolean;
-  updateWorkspace: UseMutationResult<void, Error, any>;
+  updateWorkspace: WorkspaceData["updateWorkspace"];
   transferOwnership: UseMutationResult<unknown, Error, { userId: string; confirmName: string }>;
   onArchive: (archive: boolean) => void;
   archivePending: boolean;

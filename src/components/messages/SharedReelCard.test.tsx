@@ -4,7 +4,7 @@ import { act } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import "@/test/renderHook";
 
-const h = vi.hoisted(() => ({ q: {} as any }));
+const h = vi.hoisted(() => ({ q: {} as Record<string, unknown> }));
 vi.mock("@/hooks/useSharedReels", () => ({ useSharedReel: () => h.q }));
 import { SharedReelCard } from "./SharedReelCard";
 

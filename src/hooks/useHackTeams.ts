@@ -30,23 +30,23 @@ export function useHackathonTeams(hackathonId?: string) {
     queryFn: async () => {
       const { data: teams, error } = await supabase.from("hackathon_teams").select("*").eq("hackathon_id", hackathonId!).order("created_at", { ascending: false }).limit(50);
       if (error) throw error;
-      const ids = (teams || []).map((t: any) => t.id);
-      let members: any[] = [], apps: any[] = [], invites: any[] = [];
+      const ids = (teams || []).map((t) => t.id);
+      let members: Pick<import("@/integrations/supabase/types").Tables<"hackathon_team_members">, "team_id" | "user_id" | "role">[] = [], apps: import("@/integrations/supabase/types").Tables<"hackathon_team_applications">[] = [], invites: import("@/integrations/supabase/types").Tables<"hackathon_team_invites">[] = [];
       if (ids.length) {
         const [m, a, i] = await Promise.all([
           supabase.from("hackathon_team_members").select("team_id, user_id, role").in("team_id", ids),
-          user ? supabase.from("hackathon_team_applications").select("*").in("team_id", ids).eq("status", "pending") : Promise.resolve({ data: [] as any[] }),
-          user ? supabase.from("hackathon_team_invites").select("*").in("team_id", ids).eq("status", "pending") : Promise.resolve({ data: [] as any[] }),
+          user ? supabase.from("hackathon_team_applications").select("*").in("team_id", ids).eq("status", "pending") : Promise.resolve({ data: [] }),
+          user ? supabase.from("hackathon_team_invites").select("*").in("team_id", ids).eq("status", "pending") : Promise.resolve({ data: [] }),
         ]);
-        members = (m.data as any[]) || []; apps = (a.data as any[]) || []; invites = (i.data as any[]) || [];
+        members = (m.data) || []; apps = (a.data) || []; invites = (i.data) || [];
       }
       const uids = Array.from(new Set([...members.map((m) => m.user_id), ...apps.map((a) => a.applicant_id)]));
-      const profiles = new Map<string, any>();
+      const profiles = new Map<string, TeamMember["profile"]>();
       if (uids.length) {
         const { data: ps } = await supabase.from("profiles").select("id, full_name, username, avatar_url, headline").in("id", uids);
-        (ps || []).forEach((p: any) => profiles.set(p.id, p));
+        (ps || []).forEach((p) => profiles.set(p.id, p));
       }
-      const result: HackTeam[] = (teams || []).map((t: any) => ({
+      const result: HackTeam[] = (teams || []).map((t) => ({
         ...t,
         looking_for: t.looking_for || [], required_skills: t.required_skills || [],
         members: members.filter((m) => m.team_id === t.id).map((m) => ({ user_id: m.user_id, role: m.role, profile: profiles.get(m.user_id) || null })),
@@ -67,10 +67,10 @@ export function useHackathonTeams(hackathonId?: string) {
       mutationFn: async (args: Record<string, unknown>) => {
         const { data: out, error } = await db.rpc(name, args);
         if (error) throw error;
-        return out as any;
+        return out;
       },
       onSuccess: () => { refresh(); if (success) toast({ title: success }); },
-      onError: (e: any) => toast({ variant: "destructive", title: "That didn't work", description: e.message }),
+      onError: (e) => toast({ variant: "destructive", title: "That didn't work", description: e.message }),
     });
 
   const createTeam = useRpc("create_hackathon_team", "Team created");
@@ -88,7 +88,7 @@ export function useHackathonTeams(hackathonId?: string) {
       if (error) throw error;
     },
     onSuccess: refresh,
-    onError: (e: any) => toast({ variant: "destructive", title: "Couldn't update the team", description: e.message }),
+    onError: (e) => toast({ variant: "destructive", title: "Couldn't update the team", description: e.message }),
   });
   const deleteTeam = useMutation({
     mutationFn: async (teamId: string) => {
@@ -96,7 +96,7 @@ export function useHackathonTeams(hackathonId?: string) {
       if (error) throw error;
     },
     onSuccess: () => { refresh(); toast({ title: "Team deleted" }); },
-    onError: (e: any) => toast({ variant: "destructive", title: "Couldn't delete the team", description: e.message }),
+    onError: (e) => toast({ variant: "destructive", title: "Couldn't delete the team", description: e.message }),
   });
 
   return { data, myTeam, createTeam, applyToTeam, withdrawApplication, respondApplication, inviteToTeam, respondInvite, cancelInvite, leaveTeam, removeMember, setOpen, deleteTeam };
@@ -108,5 +108,5 @@ export async function searchPeople(term: string, excludeId?: string) {
   if (t.length < 2) return [];
   const { data } = await supabase.from("profiles").select("id, full_name, username, avatar_url, headline")
     .or(`full_name.ilike.%${t}%,username.ilike.%${t}%`).limit(8);
-  return ((data as any[]) || []).filter((p) => p.id !== excludeId);
+  return ((data) || []).filter((p) => p.id !== excludeId);
 }

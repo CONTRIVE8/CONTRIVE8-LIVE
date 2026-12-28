@@ -70,14 +70,14 @@ export default function IdeaExplorer() {
       setAnalysis(data);
       setIsExploring(false);
       await persist(data, submitted, focus); // only a complete, successful result is ever saved
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Exploration failed", description: e.message, variant: "destructive" });
     } finally {
       setIsExploring(false);
     }
   };
 
-  const convertToWorkspace = async (direction?: any) => {
+  const convertToWorkspace = async (direction?: ReturnType<typeof toDirections>[number]) => {
     const name = direction?.title || input.trim().slice(0, 100);
     const result = await createWorkspace.mutateAsync({
       idea_name: name,

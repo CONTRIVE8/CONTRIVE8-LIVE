@@ -84,11 +84,18 @@ describe("Ignore", () => {
   it("removes the request and lowers the count AT ONCE, then really declines it in the database", async () => {
     const { result } = renderHook(() => useIncomingRequests(20), { wrapper: wrap() });
     await until(() => result.current.total === 2);
+    // Hold the write until React has rendered the optimistic cache notification.
+    const decline = h.declineImpl.getMockImplementation()!;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    h.declineImpl.mockImplementationOnce(async (id: string) => { await pending; return decline(id); });
     let done: Promise<void>;
     await act(async () => { done = result.current.ignore("r1"); });
+    await until(() => result.current.total === 1);
+    expect(h.db.connection_requests.find((r) => r.id === "r1")!.status).toBe("pending");
     expect(result.current.requests.map((r) => r.id)).toEqual(["r2"]);
     expect(result.current.total).toBe(1);
-    await act(async () => { await done!; });
+    await act(async () => { release(); await done!; });
     expect(h.declineImpl).toHaveBeenCalledWith("r1");
     expect(h.db.connection_requests.find((r) => r.id === "r1")!.status).toBe("declined");
   });

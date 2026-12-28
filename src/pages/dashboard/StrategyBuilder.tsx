@@ -15,11 +15,37 @@ import { supabase } from "@/integrations/supabase/client";
 import { formatDistanceToNow } from "date-fns";
 import ReactMarkdown from "react-markdown";
 
+type Section = {
+  rationale?: string; detailedExplanation?: string; actionableSteps?: string[]; keyInsights?: string[];
+};
+type Strategy = {
+  executiveSummary?: Section & { overview?: string };
+  marketAnalysis?: Section & { marketSize?: string; targetSegments?: (string | { segment: string; description: string; size: string })[]; keyTrends?: (string | { trend: string; impact: string })[] };
+  competitivePositioning?: Section & { uniqueValueProposition?: string; competitors?: { name: string; marketShare?: string; strengths?: string[]; weaknesses?: string[] }[] };
+  goToMarketStrategy?: Section & { launchApproach?: string; marketingChannels?: (string | { channel: string; strategy?: string; expectedROI?: string })[] };
+  revenueModel?: Section & { monetizationStrategy?: string; revenueStreams?: { stream: string; description: string }[]; projections?: Record<string, string | number> };
+  resourceRequirements?: Section & { team?: { role: string; responsibility: string; priority: string }[]; budget?: { total: string; breakdown?: { category: string; amount: string }[] } };
+  riskAssessment?: { risk: string; impact: string; probability: string; mitigation: string; contingencyPlan?: string }[];
+  actionPlan?: { week: string; tasks: string[]; milestone?: string; resources?: string }[];
+  milestones?: string[];
+  executive_summary?: string; market_analysis?: string; competitive_advantage?: string; go_to_market?: string;
+  revenue_model?: string; resource_requirements?: string; risks_and_mitigations?: string;
+};
+type SectionProps = Section & {
+  title: string; content: string; subItems?: string[]; trends?: string[];
+  competitors?: Strategy["competitivePositioning"]["competitors"];
+  channels?: Strategy["goToMarketStrategy"]["marketingChannels"];
+  revenueStreams?: Strategy["revenueModel"]["revenueStreams"];
+  projections?: Strategy["revenueModel"]["projections"];
+  team?: Strategy["resourceRequirements"]["team"]; budgetBreakdown?: Strategy["resourceRequirements"]["budget"];
+  copiedSection: string | null; onCopy: (section: string, content: string) => void;
+};
+
 export default function StrategyBuilder() {
   const { toast } = useToast();
   const { generateStrategy, isLoading } = useStrategyBuilder();
   const { data: history = [], refetch: refetchHistory } = useStrategyHistory();
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<{ strategy: Strategy; planId?: string }>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedSection, setCopiedSection] = useState<string | null>(null);
   const [viewingHistory, setViewingHistory] = useState(false);
@@ -46,7 +72,7 @@ export default function StrategyBuilder() {
       });
       setResult(data);
       refetchHistory();
-    } catch (err: any) {
+    } catch (err) {
       if (err.message?.includes("429") || err.message?.includes("quota")) {
         setError("AI features are temporarily unavailable due to high demand. Please try again in a few minutes.");
       } else {
@@ -63,7 +89,7 @@ export default function StrategyBuilder() {
         .eq("id", id)
         .single();
       if (error) throw error;
-      setResult({ strategy: data.strategy, planId: data.id });
+      setResult({ strategy: data.strategy as Strategy, planId: data.id });
       setViewingHistory(true);
       setFormData({
         ideaDescription: data.idea_description,
@@ -133,7 +159,7 @@ export default function StrategyBuilder() {
                   {history.length === 0 ? (
                     <p className="text-sm text-muted-foreground text-center py-8">No strategies yet</p>
                   ) : (
-                    history.map((item: any) => (
+                    history.map((item) => (
                       <button
                         key={item.id}
                         onClick={() => loadHistoryItem(item.id)}
@@ -236,8 +262,8 @@ export default function StrategyBuilder() {
             content={typeof strategy.marketAnalysis === "string" ? strategy.marketAnalysis : strategy.marketAnalysis?.marketSize || strategy.market_analysis || ""}
             rationale={strategy.marketAnalysis?.rationale}
             detailedExplanation={strategy.marketAnalysis?.detailedExplanation}
-            subItems={strategy.marketAnalysis?.targetSegments?.map((s: any) => typeof s === "string" ? s : `${s.segment}: ${s.description} (${s.size})`)}
-            trends={strategy.marketAnalysis?.keyTrends?.map((t: any) => typeof t === "string" ? t : `${t.trend}: ${t.impact}`)}
+            subItems={strategy.marketAnalysis?.targetSegments?.map((s) => typeof s === "string" ? s : `${s.segment}: ${s.description} (${s.size})`)}
+            trends={strategy.marketAnalysis?.keyTrends?.map((t) => typeof t === "string" ? t : `${t.trend}: ${t.impact}`)}
             copiedSection={copiedSection}
             onCopy={copySection}
           />
@@ -289,7 +315,7 @@ export default function StrategyBuilder() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-3">
-                  {(Array.isArray(strategy.riskAssessment) ? strategy.riskAssessment : []).map((risk: any, i: number) => (
+                  {(Array.isArray(strategy.riskAssessment) ? strategy.riskAssessment : []).map((risk, i: number) => (
                     <Collapsible key={i}>
                       <CollapsibleTrigger className="flex items-center justify-between w-full p-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors text-left">
                         <span className="font-medium text-sm">{risk.risk}</span>
@@ -319,7 +345,7 @@ export default function StrategyBuilder() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
-                  {(Array.isArray(strategy.actionPlan) ? strategy.actionPlan : []).map((week: any, i: number) => (
+                  {(Array.isArray(strategy.actionPlan) ? strategy.actionPlan : []).map((week, i: number) => (
                     <div key={i} className="p-4 rounded-lg bg-muted/50 border border-border">
                       <h4 className="font-semibold text-sm mb-2">{week.week}</h4>
                       <p className="text-sm font-medium text-primary mb-2">Milestone: {week.milestone}</p>
@@ -383,7 +409,7 @@ function CopyButton({ section, content, copied, onCopy }: { section: string; con
   );
 }
 
-function DetailedSection({ title, content, rationale, detailedExplanation, actionableSteps, keyInsights, subItems, trends, competitors, channels, projections, revenueStreams, team, budgetBreakdown, copiedSection, onCopy }: any) {
+function DetailedSection({ title, content, rationale, detailedExplanation, actionableSteps, keyInsights, subItems, trends, competitors, channels, projections, revenueStreams, team, budgetBreakdown, copiedSection, onCopy }: SectionProps) {
   const sectionContent = typeof content === "object" ? JSON.stringify(content) : content || "";
   
   return (
@@ -439,7 +465,7 @@ function DetailedSection({ title, content, rationale, detailedExplanation, actio
         {competitors && competitors.length > 0 && (
           <div className="space-y-2">
             <h4 className="font-semibold text-sm">Competitors</h4>
-            {competitors.map((c: any, i: number) => (
+            {competitors.map((c, i: number) => (
               <Collapsible key={i}>
                 <CollapsibleTrigger className="flex items-center justify-between w-full p-2 rounded-lg bg-muted/30 hover:bg-muted/50 text-left text-sm font-medium">
                   {c.name} {c.marketShare && <span className="text-xs text-muted-foreground">{c.marketShare}</span>}
@@ -457,7 +483,7 @@ function DetailedSection({ title, content, rationale, detailedExplanation, actio
         {channels && channels.length > 0 && (
           <div className="space-y-2">
             <h4 className="font-semibold text-sm">Marketing Channels</h4>
-            {channels.map((ch: any, i: number) => (
+            {channels.map((ch, i: number) => (
               <div key={i} className="p-2 rounded-lg bg-muted/30 text-sm">
                 <p className="font-medium">{typeof ch === "string" ? ch : ch.channel}</p>
                 {typeof ch !== "string" && ch.strategy && <p className="text-xs text-muted-foreground mt-1">{ch.strategy}</p>}
@@ -481,7 +507,7 @@ function DetailedSection({ title, content, rationale, detailedExplanation, actio
         {revenueStreams && revenueStreams.length > 0 && (
           <div className="space-y-2">
             <h4 className="font-semibold text-sm">Revenue Streams</h4>
-            {revenueStreams.map((rs: any, i: number) => (
+            {revenueStreams.map((rs, i: number) => (
               <div key={i} className="p-2 rounded-lg bg-muted/30 text-sm">
                 <p className="font-medium">{rs.stream}</p>
                 <p className="text-xs text-muted-foreground">{rs.description}</p>
@@ -493,7 +519,7 @@ function DetailedSection({ title, content, rationale, detailedExplanation, actio
         {team && team.length > 0 && (
           <div className="space-y-2">
             <h4 className="font-semibold text-sm">Team Requirements</h4>
-            {team.map((t: any, i: number) => (
+            {team.map((t, i: number) => (
               <div key={i} className="p-2 rounded-lg bg-muted/30 text-sm">
                 <p className="font-medium">{t.role} <span className="text-xs text-primary">({t.priority})</span></p>
                 <p className="text-xs text-muted-foreground">{t.responsibility}</p>
@@ -505,7 +531,7 @@ function DetailedSection({ title, content, rationale, detailedExplanation, actio
         {budgetBreakdown && (
           <div className="space-y-2">
             <h4 className="font-semibold text-sm">Budget: {budgetBreakdown.total}</h4>
-            {budgetBreakdown.breakdown?.map((b: any, i: number) => (
+            {budgetBreakdown.breakdown?.map((b, i: number) => (
               <div key={i} className="flex justify-between text-sm px-2">
                 <span className="text-muted-foreground">{b.category}</span>
                 <span className="font-medium">{b.amount}</span>
@@ -555,12 +581,12 @@ function DetailedSection({ title, content, rationale, detailedExplanation, actio
   );
 }
 
-function formatStrategyAsText(s: any): string {
+function formatStrategyAsText(s: Strategy): string {
   const sections: string[] = [];
-  const add = (title: string, val: any) => {
+  const add = (title: string, val: unknown) => {
     if (!val) return;
     if (typeof val === "string") sections.push(`## ${title}\n${val}`);
-    else if (val.overview) sections.push(`## ${title}\n${val.overview}`);
+    else if (typeof val === "object" && "overview" in val && val.overview) sections.push(`## ${title}\n${val.overview}`);
   };
   
   add("Executive Summary", s.executiveSummary || s.executive_summary);
@@ -570,10 +596,10 @@ function formatStrategyAsText(s: any): string {
   add("Revenue Model", s.revenueModel || s.revenue_model);
   
   if (s.riskAssessment) {
-    sections.push("## Risk Assessment\n" + s.riskAssessment.map((r: any) => `- ${r.risk}: ${r.mitigation}`).join("\n"));
+    sections.push("## Risk Assessment\n" + s.riskAssessment.map((r) => `- ${r.risk}: ${r.mitigation}`).join("\n"));
   }
   if (s.actionPlan) {
-    sections.push("## 90-Day Action Plan\n" + s.actionPlan.map((w: any) => `### ${w.week}\n${w.tasks?.join("\n- ")}`).join("\n\n"));
+    sections.push("## 90-Day Action Plan\n" + s.actionPlan.map((w) => `### ${w.week}\n${w.tasks?.join("\n- ")}`).join("\n\n"));
   }
   
   return sections.join("\n\n");

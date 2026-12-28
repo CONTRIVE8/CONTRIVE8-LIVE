@@ -142,7 +142,7 @@ export function useHackathons(status?: string) {
           countMap.set(r.hackathon_id, (countMap.get(r.hackathon_id) || 0) + 1);
         });
 
-        let userRegistrations = new Set<string>();
+        const userRegistrations = new Set<string>();
         if (user) {
           const { data: userRegs } = await supabase
             .from("hackathon_registrations")

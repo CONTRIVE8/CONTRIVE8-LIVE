@@ -1721,6 +1721,7 @@ export type Database = {
       }
       idea_documents: {
         Row: {
+          storage_path: string | null
           created_at: string | null
           file_size: number | null
           file_type: string | null
@@ -1827,6 +1828,9 @@ export type Database = {
       }
       idea_tasks: {
         Row: {
+          completed_at: string | null
+          completed_by: string | null
+          updated_by: string | null
           created_at: string | null
           description: string | null
           due_date: string | null
@@ -5563,6 +5567,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      talents_page: {
+        Args: { _search?: string; _skills?: string[]; _availability?: string; _min_experience?: number; _limit?: number; _offset?: number }
+        Returns: Json
+      }
+      unread_message_count: { Args: never; Returns: number }
       accept_connection_request: {
         Args: { request_id: string }
         Returns: undefined

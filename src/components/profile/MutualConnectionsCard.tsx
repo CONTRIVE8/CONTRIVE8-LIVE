@@ -1,17 +1,17 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { PersonLink } from "@/components/profile/PersonLink";
-import { MUTUAL_PEOPLE_SHOWN, type MutualResult } from "@/hooks/useMutualConnections";
+import { PREVIEW_COUNT, type MutualPreview } from "@/hooks/useMutualConnections";
 
 const initials = (name: string | null) => (name || "?").split(/\s+/).filter(Boolean).map((n) => n[0]).join("").toUpperCase().slice(0, 2) || "?";
 
 /** Visitors only: the people you and this person are both connected to. */
-export function MutualConnectionsCard({ data, firstName }: { data: MutualResult; firstName: string }) {
-  const more = data.count - data.people.length;
+export function MutualConnectionsCard({ data, firstName }: { data: MutualPreview; firstName: string }) {
+  const more = data.total - data.people.length;
   return (
     <section aria-labelledby="mutual-connections-title" className="rounded-lg border border-border/60 bg-card/60 p-5">
       <h2 id="mutual-connections-title" className="text-sm font-semibold">Mutual connections</h2>
       <p className="mt-0.5 text-xs text-muted-foreground">
-        {data.count}{data.truncated ? "+" : ""} {data.count === 1 && !data.truncated ? "person" : "people"} you and {firstName} both know
+        {data.total} {data.total === 1 ? "person" : "people"} you and {firstName} both know
       </p>
       <ul className="mt-3 space-y-1">
         {data.people.map((p) => (
@@ -26,7 +26,7 @@ export function MutualConnectionsCard({ data, firstName }: { data: MutualResult;
           </li>
         ))}
       </ul>
-      {more > 0 && <p className="mt-2 text-xs text-muted-foreground">and {more}{data.truncated ? "+" : ""} more (showing {MUTUAL_PEOPLE_SHOWN})</p>}
+      {more > 0 && <p className="mt-2 text-xs text-muted-foreground">and {more} more (showing {PREVIEW_COUNT})</p>}
     </section>
   );
 }

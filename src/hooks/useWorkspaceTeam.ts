@@ -150,7 +150,7 @@ export function useTaskComments(taskId: string | undefined, workspaceId: string 
       if (error) throw error;
       const ids = [...new Set((data ?? []).map((c: TaskComment) => c.user_id))];
       const { data: profiles } = ids.length ? await supabase.from("profiles").select("id, full_name, username, avatar_url").in("id", ids as string[]) : { data: [] };
-      const map = new Map((profiles ?? []).map((p: any) => [p.id, p]));
+      const map = new Map((profiles ?? []).map((p) => [p.id, p]));
       return (data ?? []).map((c: TaskComment) => ({ ...c, author: map.get(c.user_id) as PersonLite | undefined }));
     },
     enabled: !!taskId && enabled,

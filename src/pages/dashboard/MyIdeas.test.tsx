@@ -4,11 +4,11 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@/test/dom";
 
 const h = vi.hoisted(() => ({
-  ws: { workspaces: [] as any[], isLoading: false, isError: false, error: null as any, refetch: vi.fn(),
+  ws: { workspaces: [], isLoading: false, isError: false, error: null as Error, refetch: vi.fn(),
     createWorkspace: { mutateAsync: vi.fn(), isPending: false }, deleteWorkspace: { mutate: vi.fn(), isPending: false },
     setArchived: { mutate: vi.fn(), isPending: false }, leaveWorkspace: { mutate: vi.fn(), isPending: false },
     loadDeletionSummary: vi.fn() },
-  inv: { invitations: [] as any[], isLoading: false, isError: false, refetch: vi.fn(), respond: { mutate: vi.fn(), isPending: false } },
+  inv: { invitations: [], isLoading: false, isError: false, refetch: vi.fn(), respond: { mutate: vi.fn(), isPending: false } },
   share: vi.fn(),
 }));
 vi.mock("@/hooks/useWorkspaceTeam", () => ({ useMyInvitations: () => h.inv, notifyMyOverdueTasks: vi.fn() }));
@@ -26,11 +26,11 @@ import { WorkspaceOverview } from "@/components/workspace/WorkspaceOverview";
 import { WorkspaceRoadmap } from "@/components/workspace/WorkspaceRoadmap";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const ws = (o: any = {}) => ({
+const ws = (o: Record<string, unknown> = {}) => ({
   id: "w1", user_id: "me", my_role: "admin", is_owner: true, member_count: 1, owner_id: "me", archived_at: null, idea_name: "Smart lockers", one_liner: "Open with your phone", domain: "EdTech", stage: "validation", progress_percent: 46, health_score: 82,
   source_idea_id: null, published_idea_id: null, progress_breakdown: null, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-20T00:00:00Z", ...o,
 });
-const summary = (o: any = {}) => ({ name: "Smart lockers", tasks: 3, documents: 1, notes: 2, pitch_decks: 0, pitch_shares: 0, feedback: 0, validations: 1, ai_chats_kept: 0, published_idea: null, storage_prefix: "me/w1", ...o });
+const summary = (o: Record<string, unknown> = {}) => ({ name: "Smart lockers", tasks: 3, documents: 1, notes: 2, pitch_decks: 0, pitch_shares: 0, feedback: 0, validations: 1, ai_chats_kept: 0, published_idea: null, storage_prefix: "me/w1", ...o });
 
 function Where() { const l = useLocation(); return <div data-testid="where">{l.pathname}</div>; }
 const qc = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -220,7 +220,7 @@ describe("workspace progress screens", () => {
     health_parts: { momentum: 40, tasks: 30, validation: 21, days_since_activity: 1 }, stage_reason: "Validated and strategy started",
   };
   it("the overview explains the percentage part by part", () => {
-    render(<WorkspaceOverview workspace={ws({ progress_percent: 40, progress_breakdown: breakdown }) as any} tasks={[{ status: "done" }, { status: "todo" }, { status: "todo" }]} validations={[{ overall_score: 70 }]} />);
+    render(<WorkspaceOverview workspace={ws({ progress_percent: 40, progress_breakdown: breakdown }) as React.ComponentProps<typeof WorkspaceOverview>["workspace"]} tasks={[{ status: "done" }, { status: "todo" }, { status: "todo" }]} validations={[{ overall_score: 70 }]} />);
     expect(screen.getByText("40% complete")).toBeTruthy();
     expect(screen.getAllByText("8/25")).toHaveLength(2);       // details 8/25 and tasks 8/25
     expect(screen.getByText("14/20")).toBeTruthy();
@@ -231,13 +231,13 @@ describe("workspace progress screens", () => {
     expect(screen.getByText("1/3")).toBeTruthy();
   });
   it("an empty workspace shows 0% and a blank health instead of invented numbers", () => {
-    render(<WorkspaceOverview workspace={ws({ progress_percent: 0, health_score: null, stage: "idea", progress_breakdown: null }) as any} tasks={[]} validations={[]} />);
+    render(<WorkspaceOverview workspace={ws({ progress_percent: 0, health_score: null, stage: "idea", progress_breakdown: null }) as React.ComponentProps<typeof WorkspaceOverview>["workspace"]} tasks={[]} validations={[]} />);
     expect(screen.getByText("0% complete")).toBeTruthy();
     expect(screen.getByTestId("health-value").textContent).toBe("-");
     expect(screen.getByText(/Health - Not enough activity yet/)).toBeTruthy();
   });
   it("the roadmap marks only the milestones the database says are reached", () => {
-    render(<WorkspaceRoadmap breakdown={breakdown as any} />);
+    render(<WorkspaceRoadmap breakdown={breakdown as React.ComponentProps<typeof WorkspaceRoadmap>["breakdown"]} />);
     expect(screen.getByText("2 of 6 reached")).toBeTruthy();
     expect(screen.getAllByText("Done")).toHaveLength(2);
   });
@@ -259,7 +259,7 @@ describe("small screens", () => {
 
 
 describe("team workspaces on the dashboard", () => {
-  const shared = (o: any = {}) => ws({ id: "s1", idea_name: "Campus app", my_role: "editor", is_owner: false, owner_id: "u2", owner_name: "Riya", member_count: 3, ...o });
+  const shared = (o: Record<string, unknown> = {}) => ws({ id: "s1", idea_name: "Campus app", my_role: "editor", is_owner: false, owner_id: "u2", owner_name: "Riya", member_count: 3, ...o });
   it("splits workspaces into My Workspaces, Shared With Me and Archived, with counts", () => {
     h.ws.workspaces = [ws(), shared(), ws({ id: "a1", idea_name: "Old idea", archived_at: "2026-10-01T00:00:00Z" })];
     mount();
@@ -334,8 +334,8 @@ describe("team workspaces on the dashboard", () => {
     await waitFor(() => expect(h.ws.createWorkspace.mutateAsync).toHaveBeenCalledTimes(1));
     const arg = h.ws.createWorkspace.mutateAsync.mock.calls[0][0];
     expect(arg).toMatchObject({ idea_name: "Team idea", domain: "General" });
-    expect(arg.invites.map((i: any) => i.identifier)).toEqual(["riya", "sam@example.com"]);
-    expect(arg.invites.every((i: any) => i.role === "editor")).toBe(true);
+    expect(arg.invites.map((i) => i.identifier)).toEqual(["riya", "sam@example.com"]);
+    expect(arg.invites.every((i) => i.role === "editor")).toBe(true);
     expect(typeof arg.request_id).toBe("string");
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/dashboard/workspace/new1"));
   });

@@ -1,6 +1,5 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminMfaOk } from "../_shared/auth.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { guardModule, loadAiConfig } from "../_shared/aiConfig.ts";
 import { parseMatchConfig, rankIdeas, rankMentors, type IdeaCandidate, type MatchConfig, type MemberProfile, type MentorCandidate } from "../_shared/matchScoring.ts";
@@ -15,21 +14,21 @@ import { withTelemetry } from "../_shared/guard.ts";
 const BATCH = 200;          // members per recompute call
 const CANDIDATES = 200;     // mentors / ideas considered per member
 
-type Admin = ReturnType<typeof createClient>;
+type Admin = SupabaseClient;
 // deno-lint-ignore no-explicit-any
-type Row = Record<string, any>;
+type MentorRow = MentorCandidate & { profiles?: { is_banned: boolean; full_name: string | null } | null };
 
 async function loadMentors(admin: Admin): Promise<{ mentors: MentorCandidate[]; truncated: boolean }> {
   const { data, error } = await admin.from("mentors")
     .select("id,user_id,expertise,years_experience,is_verified,availability,profiles:user_id(full_name,is_banned)")
     .eq("is_verified", true).order("id").limit(CANDIDATES);
   if (error) throw new Error("Could not read mentors");
-  const rows = (data ?? []) as Row[];
+  const rows = (data ?? []) as unknown as MentorRow[];
   const ids = rows.map((r) => r.id as string);
   const withSlots = new Set<string>();
   if (ids.length) {
     const { data: slots } = await admin.from("mentor_availability").select("mentor_id").in("mentor_id", ids);
-    for (const s of (slots ?? []) as Row[]) withSlots.add(s.mentor_id as string);
+    for (const s of (slots ?? []) as { mentor_id: string }[]) withSlots.add(s.mentor_id as string);
   }
   return {
     truncated: rows.length >= CANDIDATES,
@@ -48,7 +47,7 @@ async function loadIdeas(admin: Admin): Promise<IdeaCandidate[]> {
   return (data ?? []) as IdeaCandidate[];
 }
 
-serve(withTelemetry({ feature: "match-engine", kind: "api" }, async (req, ctx) => {
+Deno.serve(withTelemetry({ feature: "match-engine", kind: "api" }, async (req, ctx) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -73,7 +72,7 @@ serve(withTelemetry({ feature: "match-engine", kind: "api" }, async (req, ctx) =
     // the active settings, exactly as saved (and their version, so a stored match can be traced back to the settings that produced it)
     const active: MatchConfig = parseMatchConfig((await loadAiConfig(admin)).matchWeights);
     const { data: ver } = await admin.from("ai_settings").select("match_version").maybeSingle();
-    const version: number | null = (ver as Row | null)?.match_version ?? null;
+    const version: number | null = (ver as { match_version: number } | null)?.match_version ?? null;
 
     // ------------------------------------------------------------------------------------ preview
     if (mode === "preview") {
@@ -123,11 +122,11 @@ serve(withTelemetry({ feature: "match-engine", kind: "api" }, async (req, ctx) =
     }
 
     const start = Math.max(0, Math.floor(Number(offset) || 0));
-    let targets: Row[]; let total: number | null = null;
+    let targets: { id: string }[]; let total: number | null = null;
     if (all) {
       const q = await admin.from("profiles").select("id", { count: "exact" }).order("id").range(start, start + BATCH - 1);
       if (q.error) return json({ error: "Could not read members" }, 500);
-      targets = (q.data ?? []) as Row[]; total = q.count ?? null;
+      targets = (q.data ?? []) as { id: string }[]; total = q.count ?? null;
     } else targets = [{ id: target }];
 
     const mentors = type === "mentor" ? (await loadMentors(admin)).mentors : [];
@@ -139,7 +138,7 @@ serve(withTelemetry({ feature: "match-engine", kind: "api" }, async (req, ctx) =
       const profile = prof as MemberProfile | null;
       if (!profile || profile.is_banned) continue;          // suspended accounts get no recommendations
 
-      let rows: Row[];
+      let rows: { user_id: string; target_id: string; target_type: string; score: number; breakdown: Record<string, number>; computed_at: string; config_version: number | null }[];
       if (type === "mentor") {
         rows = rankMentors(profile, mentors, active).ranked.map((m) => ({ user_id: u.id, target_id: m.id, target_type: "mentor", score: m.score,
           breakdown: { skill: m.parts.skill, domain: m.parts.domain, exp: m.parts.experience, availability: m.parts.availability }, computed_at: now, config_version: version }));

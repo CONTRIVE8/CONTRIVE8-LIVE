@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({ rpc: vi.fn(), insertLike: vi.fn(), deleteLike: vi.
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "me" } }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: h.toast }) }));
 vi.mock("@/integrations/supabase/client", () => {
-  const chain = (terminal: () => unknown) => { const c: any = new Proxy(() => undefined, { get: (_t, p) => (p === "then" ? (res: any) => res(terminal()) : () => c), apply: () => c }); return c; };
+  const chain = (terminal: () => unknown) => { const c = new Proxy(() => undefined, { get: (_t, p) => (p === "then" ? (res) => res(terminal()) : () => c), apply: () => c }); return c; };
   return { supabase: { rpc: h.rpc, from: (t: string) => ({ insert: () => chain(() => h.insertLike(t)), delete: () => chain(() => h.deleteLike(t)) }) } };
 });
 
@@ -26,7 +26,7 @@ const idea = (o: Partial<HubIdea> = {}): HubIdea => ({
 let qc: QueryClient;
 const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
 const seed = (items: HubIdea[]) => qc.setQueryData(["ideas", "feed", "", "all", null, false, "trending"], { pages: [{ total: items.length, items, offset: 0 }], pageParams: [0] });
-const cached = (): HubIdea => (qc.getQueryData(["ideas", "feed", "", "all", null, false, "trending"]) as any).pages[0].items[0];
+const cached = (): HubIdea => (qc.getQueryData<{ pages: { items: HubIdea[] }[] }>(["ideas", "feed", "", "all", null, false, "trending"])).pages[0].items[0];
 
 beforeEach(() => {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });

@@ -44,7 +44,7 @@ export default function ShareMenu({ hackathon, size = "icon" }: { hackathon: { i
     try {
       await navigator.share({ title: hackathon.title, text: `${hackathon.title} on HackRadar`, url });
       void recordHackathonEvent(hackathon.id, "share", "native");
-    } catch (e: any) {
+    } catch (e) {
       if (e?.name !== "AbortError") toast({ variant: "destructive", title: "Couldn't open the share sheet" });
     }
   };

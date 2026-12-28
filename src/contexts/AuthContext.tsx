@@ -1,6 +1,6 @@
 import { clearAllDrafts } from "@/lib/feedbackDraft";
 import { takeCaptchaToken } from "@/lib/captcha";
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { useCallback, createContext, useContext, useEffect, useState } from "react";
 import { User, Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "react-router-dom";
@@ -73,18 +73,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   /** Asks the database to complete THIS signed-in account (profile row and everyday default role) if either is missing. It never
    *  changes an existing role or profile and cannot act for anyone else. Returns false when the call itself failed. */
-  const ensureMyAccount = async (): Promise<boolean> => {
+  const ensureMyAccount = useCallback(async (): Promise<boolean> => {
     try {
       const { error } = await (supabase as unknown as { rpc: (n: string) => Promise<{ error: Error | null }> }).rpc("ensure_my_account");
       return !error;
     } catch { return false; }
-  };
+  }, []);
 
   // `signInEmail` is the sign-in account's own email (from the session), used only if there is no
   // contact record yet. Your email and phone are read from the protected profile_private table: that
   // table only ever returns YOUR row (the database refuses everyone else), and they are no longer
   // columns of the public profile at all.
-  const fetchProfile = async (userId: string, signInEmail?: string | null): Promise<boolean> => {
+  const fetchProfile = useCallback(async (userId: string, signInEmail?: string | null): Promise<boolean> => {
     const read = async () => {
       const [account, priv] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", userId).single(),
@@ -120,11 +120,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
     }
     return true;
-  };
+  }, [ensureMyAccount]);
 
   // A person can hold several roles (a mentor is also a normal user). The most powerful one decides
   // where they land: admin > mentor > everything else (oldest first among the rest).
-  const fetchRole = async (userId: string) => {
+  const fetchRole = useCallback(async (userId: string) => {
     const read = () => supabase.from("user_roles").select("role, assigned_at").eq("user_id", userId).order("assigned_at", { ascending: true });
     let { data, error } = await read();
     // one quiet retry for a transient failure, so a network blip is not mistaken for "no permission"
@@ -140,14 +140,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const roles = data.map((r) => r.role as AppRole);
       setRole(roles.includes("admin") ? "admin" : roles.includes("mentor") ? "mentor" : roles[0]);
     }
-  };
+  }, [ensureMyAccount]);
 
   /** Loads the account's profile and role together, and ALWAYS marks it ready afterwards (even on failure), so a guard never spins forever. */
-  const loadAccount = async (userId: string, signInEmail?: string | null) => {
+  const loadAccount = useCallback(async (userId: string, signInEmail?: string | null) => {
     try { await Promise.all([fetchProfile(userId, signInEmail), fetchRole(userId)]); }
     catch { /* the profile stays null; the route guard shows a retry screen */ }
     finally { setReadyFor(userId); }
-  };
+  }, [fetchProfile, fetchRole]);
 
   useEffect(() => {
     // Set up auth state listener FIRST
@@ -186,7 +186,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => subscription.unsubscribe();
-  }, []);
+  }, [loadAccount]);
 
   const signIn = async (email: string, password: string) => {
     try {
@@ -228,13 +228,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Frontend check only speeds up feedback while typing - the database
   // (unique index + is_username_available) is the real source of truth
   // and is checked again at signup/update time regardless of this result.
-  const checkUsernameAvailable = async (username: string): Promise<boolean> => {
+  const checkUsernameAvailable = useCallback(async (username: string): Promise<boolean> => {
     const { data, error } = await supabase.rpc("is_username_available", {
       check_username: username,
     });
     if (error) return false;
     return !!data;
-  };
+  }, []);
 
   const signOut = async () => {
     clearAllDrafts();
@@ -251,7 +251,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const onVisible = () => { if (document.visibilityState === "visible") void fetchRole(user.id); };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user, fetchRole]);
 
   const refreshAuth = async () => {
     const { data: { session: currentSession } } = await supabase.auth.getSession();

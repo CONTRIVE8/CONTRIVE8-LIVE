@@ -7,16 +7,16 @@ import "@/test/renderHook";
 (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
 
 const h = vi.hoisted(() => ({
-  props: null as null | Record<string, any>,
+  props: null as null | React.ComponentProps<typeof import("react-easy-crop").default>,
   cropToBlob: vi.fn(),
 }));
 // A transparent stand-in for react-easy-crop: it exposes the props the editor gives it, and lets a test "drag" and "pinch".
 vi.mock("react-easy-crop", () => ({
-  default: (p: Record<string, any>) => { h.props = p; return <div data-testid="cropper" data-zoom={p.zoom} data-x={p.crop.x} data-y={p.crop.y} data-shape={p.cropShape} data-aspect={p.aspect} />; },
+  default: (p: React.ComponentProps<typeof import("react-easy-crop").default>) => { h.props = p; return <div data-testid="cropper" data-zoom={p.zoom} data-x={p.crop.x} data-y={p.crop.y} data-shape={p.cropShape} data-aspect={p.aspect} />; },
 }));
 vi.mock("@/lib/photoCrop", () => ({ cropToBlob: (...a: unknown[]) => h.cropToBlob(...a) }));
 vi.mock("@/components/ui/slider", () => ({
-  Slider: ({ value, onValueChange, min, max, disabled, ...rest }: any) => (
+  Slider: ({ value, onValueChange, min, max, disabled, ...rest }: React.ComponentProps<typeof import("@/components/ui/slider").Slider>) => (
     <input type="range" role="slider" aria-label={rest["aria-label"]} min={min} max={max} step="0.01" value={value[0]} disabled={disabled} onChange={(e) => onValueChange([Number(e.target.value)])} />
   ),
 }));
@@ -28,7 +28,7 @@ const onSave = vi.fn(); const onCancel = vi.fn(); const onError = vi.fn();
 const area = { x: 120, y: 40, width: 600, height: 600 };
 const mount = async (kind: "avatar" | "cover" = "avatar") => {
   await act(async () => { root.render(<PhotoEditor src="blob:pic" kind={kind} onSave={onSave} onCancel={onCancel} onError={onError} />); });
-  await act(async () => { h.props!.onCropComplete({}, area); });   // the cropper reports the framed pixels
+  await act(async () => { h.props!.onCropComplete({ x: 0, y: 0, width: 100, height: 100 }, area); });   // the cropper reports the framed pixels
 };
 const btn = (name: string) => [...host.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name) as HTMLButtonElement;
 const zoomNow = () => Number(host.querySelector('[data-testid="cropper"]')!.getAttribute("data-zoom"));
@@ -105,7 +105,7 @@ describe("Save Photo / Cancel", () => {
   it("crops the REAL framed pixels and hands the result over", async () => {
     await mount();
     await act(async () => h.props!.onZoomChange(2));
-    await act(async () => h.props!.onCropComplete({}, { x: 300, y: 200, width: 400, height: 400 }));   // the cropper's report after the zoom
+    await act(async () => h.props!.onCropComplete({ x: 0, y: 0, width: 100, height: 100 }, { x: 300, y: 200, width: 400, height: 400 }));   // the cropper's report after the zoom
     await act(async () => btn("Save Photo").click());
     expect(h.cropToBlob).toHaveBeenLastCalledWith("blob:pic", { x: 300, y: 200, width: 400, height: 400 }, "avatar");
     expect(onSave).toHaveBeenCalledTimes(1);
@@ -115,7 +115,7 @@ describe("Save Photo / Cancel", () => {
     await mount();
     await act(async () => btn("Save Photo").click());
     const first = h.cropToBlob.mock.calls.at(-1)![1];
-    await act(async () => h.props!.onCropComplete({}, { x: 10, y: 10, width: 100, height: 100 }));
+    await act(async () => h.props!.onCropComplete({ x: 0, y: 0, width: 100, height: 100 }, { x: 10, y: 10, width: 100, height: 100 }));
     await act(async () => btn("Save Photo").click());
     expect(h.cropToBlob.mock.calls.at(-1)![1]).not.toEqual(first);
   });

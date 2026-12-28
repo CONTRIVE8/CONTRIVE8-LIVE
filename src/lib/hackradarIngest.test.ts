@@ -6,7 +6,7 @@ import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   deriveThemes, deriveStatus, enrich, needsAi, parseAiResult, classifyWithAI, decideAccess, safeEqual,
-  CANONICAL_THEMES, type ListingLike, type AiResult,
+  CANONICAL_THEMES, type FetchLike, type ListingLike, type AiResult,
 } from "../../supabase/functions/hackradar-ingest/classify";
 
 const base = (o: Partial<ListingLike> = {}): ListingLike => ({
@@ -92,28 +92,28 @@ describe("AI answers are validated, never trusted", () => {
 });
 
 describe("AI call failures are surfaced to the caller (so ingestion can fall back and count them)", () => {
-  const okFetch = (args: unknown) => vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { tool_calls: [{ function: { arguments: JSON.stringify(args) } }] } }] }), text: async () => "" }));
+  const okFetch = (args: unknown) => vi.fn(async (..._args: Parameters<FetchLike>) => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { tool_calls: [{ function: { arguments: JSON.stringify(args) } }] } }] }), text: async () => "" }));
   it("returns a parsed result and sends the key + the tool", async () => {
     const f = okFetch({ themes: ["Cloud"], difficulty: "beginner" });
-    const r = await classifyWithAI({ title: "t" }, "KEY", f as any);
+    const r = await classifyWithAI({ title: "t" }, "KEY", f);
     expect(r.themes).toEqual(["Cloud"]);
-    const [url, init] = f.mock.calls[0] as any;
+    const [url, init] = f.mock.calls[0];
     expect(url).toBe("https://ai.gateway.lovable.dev/v1/chat/completions");
     expect(init.headers.Authorization).toBe("Bearer KEY");
     expect(JSON.parse(init.body).tools[0].function.name).toBe("classify_hackathon");
   });
   it("throws on an HTTP error", async () => {
     const f = vi.fn(async () => ({ ok: false, status: 429, json: async () => ({}), text: async () => "slow down" }));
-    await expect(classifyWithAI({ title: "t" }, "K", f as any)).rejects.toThrow(/429/);
+    await expect(classifyWithAI({ title: "t" }, "K", f)).rejects.toThrow(/429/);
   });
   it("throws on an unusable answer", async () => {
-    await expect(classifyWithAI({ title: "t" }, "K", okFetch({ themes: ["nope"] }) as any)).rejects.toThrow(/nothing usable/);
+    await expect(classifyWithAI({ title: "t" }, "K", okFetch({ themes: ["nope"] }))).rejects.toThrow(/nothing usable/);
     const bad = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ choices: [] }), text: async () => "" }));
-    await expect(classifyWithAI({ title: "t" }, "K", bad as any)).rejects.toThrow();
+    await expect(classifyWithAI({ title: "t" }, "K", bad)).rejects.toThrow();
   });
   it("gives up on a hung request", async () => {
-    const hang = vi.fn((_u: string, init: any) => new Promise((_res, rej) => init.signal.addEventListener("abort", () => rej(new Error("aborted")))));
-    await expect(classifyWithAI({ title: "t" }, "K", hang as any, 20)).rejects.toThrow(/aborted/);
+    const hang = vi.fn((_u: string, init: Parameters<FetchLike>[1]) => new Promise<never>((_res, rej) => init.signal.addEventListener("abort", () => rej(new Error("aborted")))));
+    await expect(classifyWithAI({ title: "t" }, "K", hang, 20)).rejects.toThrow(/aborted/);
   });
 });
 
@@ -159,7 +159,7 @@ describe("the edge function itself", () => {
   });
   it("stale marking happens only after a successful fetch, and the AI call is wrapped so it can't fail the run", () => {
     expect(src.indexOf("mark_source_missing")).toBeGreaterThan(src.indexOf("await withTimeout(adapter()"));
-    expect(src).toMatch(/classifyWithAI\([\s\S]{0,200}\)[\s\S]{0,120}catch \(e: any\)[\s\S]{0,80}aiFailed\+\+/);
+    expect(src).toMatch(/classifyWithAI\([\s\S]{0,200}\)[\s\S]{0,120}catch \(e\)[\s\S]{0,80}aiFailed\+\+/);
   });
   it("never ships a service key to the browser: the key is only read from the environment", () => {
     expect(src).toMatch(/Deno\.env\.get\("SUPABASE_SERVICE_ROLE_KEY"\)/);

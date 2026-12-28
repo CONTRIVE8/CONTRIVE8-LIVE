@@ -1,4 +1,3 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.90.1";
 import { withTelemetry, gatewayFetch } from "../_shared/guard.ts";
 
@@ -6,7 +5,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-serve(withTelemetry({ feature: "idea-evolution", kind: "ai" }, async (req, ctx) => {
+Deno.serve(withTelemetry({ feature: "idea-evolution", kind: "ai" }, async (req, ctx) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const { workspace_id } = await req.json();
@@ -27,7 +26,7 @@ serve(withTelemetry({ feature: "idea-evolution", kind: "ai" }, async (req, ctx) 
     if (error) throw error;
 
     const list = versions || [];
-    let comparison: any = null;
+    let comparison: unknown = null;
     if (list.length >= 2 && LOVABLE_API_KEY) {
       const prev = list[list.length - 2];
       const cur = list[list.length - 1];

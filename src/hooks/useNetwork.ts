@@ -43,17 +43,18 @@ export function useIncomingRequests(limit = 20) {
     },
   });
 
+  const receiverId = user?.id;
   // New requests arrive live; so do answers made on another device.
   useEffect(() => {
-    if (!user) return;
+    if (!receiverId) return;
     const refresh = () => queryClient.invalidateQueries({ queryKey: ["incoming-requests"] });
     const channel = supabase
-      .channel(`network-${user.id}-${instance}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "connection_requests", filter: `receiver_id=eq.${user.id}` }, refresh)
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "connection_requests", filter: `receiver_id=eq.${user.id}` }, refresh)
+      .channel(`network-${receiverId}-${instance}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "connection_requests", filter: `receiver_id=eq.${receiverId}` }, refresh)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "connection_requests", filter: `receiver_id=eq.${receiverId}` }, refresh)
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [user?.id, queryClient]);
+  }, [receiverId, instance, queryClient]);
 
   /** Everything that shows connection state or counts must refresh after an answer. */
   const refreshRelated = () => {

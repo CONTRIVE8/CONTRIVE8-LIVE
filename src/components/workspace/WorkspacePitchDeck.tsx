@@ -1,3 +1,5 @@
+import type { useWorkspaceDetail } from "@/hooks/useIdeaWorkspace";
+type WorkspaceData = ReturnType<typeof useWorkspaceDetail>;
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,8 +14,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 
 interface Props {
   workspace: IdeaWorkspace;
-  details: Record<string, any>;
-  validations: any[];
+  details: Record<string, unknown>;
+  validations: WorkspaceData["validations"];
   canEdit?: boolean;
 }
 
@@ -47,7 +49,7 @@ export function WorkspacePitchDeck({ workspace, details, validations, canEdit = 
     if (!activeDeck) return;
     const updatedSlides = [...activeDeck.slides];
     updatedSlides[slideIndex] = { ...updatedSlides[slideIndex], content: editContent };
-    updateDeck.mutate({ id: deckId, slides: updatedSlides as any });
+    updateDeck.mutate({ id: deckId, slides: updatedSlides });
     setEditingSlide(null);
   };
 

@@ -23,7 +23,7 @@ export const squish = (v: unknown): string => (typeof v === "string" ? v.replace
 
 const NON_LETTER = /[ -/:-@[-`{-~0-9\s]/g;
 const letterCount = (s: string) => Array.from(s.replace(NON_LETTER, "")).length;
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const CONTROL = /\p{Cc}/u;
 const allSame = (s: string) => { const cs = Array.from(s.toLowerCase().replace(/[\s\-'’.]/g, "")); return cs.length > 1 && cs.every((c) => c === cs[0]); };
 
 export interface Checked { ok: boolean; value: string; error?: string }
@@ -32,7 +32,7 @@ const good = (value: string): Checked => ({ ok: true, value });
 
 // ---- full name -------------------------------------------------------------------------------------------------------------------------
 const NAME_PLACEHOLDERS = new Set(["test", "testing", "asdf", "asdfgh", "qwerty", "user", "username", "name", "fullname", "full name", "your name", "my name", "admin", "na", "n/a", "none", "null", "undefined", "unknown", "anonymous", "abc", "xyz", "xxx", "firstname lastname", "first last"]);
-const NAME_FORBIDDEN = /[0-9_@#$%^&*()+=<>{}|\\/~`!?:;,"\[\]]/;
+const NAME_FORBIDDEN = /[0-9_@#$%^&*()+=<>{}|\\/~`!?:;,"[\]]/;
 
 export function validateFullName(raw: unknown): Checked {
   const v = squish(raw);
@@ -42,7 +42,7 @@ export function validateFullName(raw: unknown): Checked {
   if (CONTROL.test(v)) return bad(v, "Your name contains characters that aren't allowed.");
   if (/^[0-9\s]+$/.test(v)) return bad(v, "A name can't be only numbers.");
   if (NAME_FORBIDDEN.test(v)) return bad(v, "Use letters only - spaces, hyphens, apostrophes and full stops are fine. Numbers and symbols aren't allowed.");
-  if (/^[\-'’.]/.test(v) || /[\-'’.]{2,}/.test(v)) return bad(v, "That doesn't look like a real name.");
+  if (/^[-'’.]/.test(v) || /[-'’.]{2,}/.test(v)) return bad(v, "That doesn't look like a real name.");
   if (letterCount(v) < NAME_MIN) return bad(v, "Your name needs at least 2 letters.");
   if (/(.)\1{2,}/u.test(v.toLowerCase()) || allSame(v)) return bad(v, "That doesn't look like a real name.");
   if (NAME_PLACEHOLDERS.has(v.toLowerCase())) return bad(v, "Enter your real name, not a placeholder.");
@@ -75,7 +75,7 @@ export const SKILL_FILLER = new Set([
   "hello", "hi", "yes", "no", "ok", "okay", "etc", "skill", "skills", "anything", "everything", "nothing", "something", "lol", "random", "stuff", "things", "thing", "work", "working", "life", "love", "happy",
   "me", "myself", "yeah", "idk", "dunno", "whatever", "many", "more", "some", "other", "others", "lorem", "ipsum", "learning", "looking", "doing", "being", "going", "making", "trying", "just", "like",
 ]);
-const SKILL_FORBIDDEN = /[@$%^*=<>{}|\\~`!?:;"\[\]]/;
+const SKILL_FORBIDDEN = /[@$%^*=<>{}|\\~`!?:;"[\]]/;
 
 export function validateSkill(raw: unknown): Checked {
   const v = squish(raw);
