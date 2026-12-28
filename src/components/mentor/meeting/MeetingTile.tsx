@@ -22,7 +22,13 @@ export function MeetingTile({ p, name, avatarUrl, isHost, compact, onPick, varia
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [lk, setLk] = useState<typeof import("livekit-client") | null>(null);
-  useEffect(() => { void import("livekit-client").then(setLk); }, []);
+  useEffect(() => {
+    let active = true;
+    void import("livekit-client").then((client) => {
+      if (active) setLk(client);
+    });
+    return () => { active = false; };
+  }, []);
   const screenPub = lk ? p.getTrackPublication(lk.Track.Source.ScreenShare) : undefined;
   const camPub = lk ? p.getTrackPublication(lk.Track.Source.Camera) : undefined;
   const mic = lk ? p.getTrackPublication(lk.Track.Source.Microphone)?.track : undefined;
