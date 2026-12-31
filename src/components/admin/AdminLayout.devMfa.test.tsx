@@ -58,7 +58,14 @@ beforeEach(() => {
   })));
   if (!document.elementFromPoint) document.elementFromPoint=()=>null;
 });
-afterEach(() => {cleanup();vi.unstubAllEnvs();vi.unstubAllGlobals();});
+afterEach(async () => {
+  cleanup();
+  // input-otp queues focus callbacks at 0, 10 and 50 ms. Keep jsdom alive
+  // until those callbacks finish, before restoring globals for the next test.
+  await new Promise<void>((resolve) => setTimeout(resolve, 60));
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 describe("DEV admin route and actual layout MFA gate",()=>{
   it("redirects a signed-out user before requesting admin data",()=>{
