@@ -162,6 +162,12 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
     try { await saveMessage({ conversationId: id, role: "user", content }); }
     catch { toast({ title: "Couldn't save your message", description: "Your draft is still here. Try again.", variant: "destructive" }); return; }
     setInput(""); setAttachments([]);
+    // Production's legacy endpoint maps unknown modules to mentor and loads
+    // cross-chat context. Keep general messages private while replies are held.
+    if (general) {
+      finishNavigation(created || !conversationId, id);
+      return;
+    }
     const reply = await streamReply(id, [...history(), { role: "user", content }]);
     if (!reply) { setFailedSend({ text }); }
     else if (stored.length === 0) update.mutate({ id, patch: { title: titleText.slice(0, 60) } });
@@ -299,7 +305,7 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
                 : <div className="mx-auto mb-4 h-10 w-10 rounded-md bg-primary/10 text-primary flex items-center justify-center"><ModIcon className="h-5 w-5" aria-hidden /></div>}
               <h1 className="text-[28px] sm:text-[32px] leading-tight font-semibold tracking-tight">{general ? scope.project ? scope.project.name : "What would you like to build, learn or solve today?" : moduleKey === "mentor" ? "How can CONTRIVER AI help you build today?" : mod.title}</h1>
               <p className="mt-2 text-muted-foreground max-w-xl mx-auto text-[15px]">{general && scope.project ? "Start a private conversation in this project." : moduleKey === "mentor" ? "Your AI Co-Founder for startup discovery, validation, strategy and growth." : mod.description}</p>
-              <div className="mt-6 text-left"><Composer workspace={general} value={input} onChange={setInput} onSend={() => handleSend()} busy={sending || isStreaming || !!running} placeholder={mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps} /></div>
+              <div className="mt-6 text-left"><Composer workspace={general} saveOnly={general} value={input} onChange={setInput} onSend={() => handleSend()} busy={sending || isStreaming || !!running} placeholder={general ? "Write a message to save…" : mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps} /></div>
               {chips.actions.length > 0 && <div className="mt-5 flex flex-wrap justify-center gap-2" aria-label="Suggested actions">
                 {chips.actions.map((q) => <button key={q.label} type="button" onClick={() => openChip(q)} className="rounded-full border bg-card px-3.5 py-1.5 text-sm hover:bg-accent/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{q.label}</button>)}
               </div>}
@@ -369,7 +375,7 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
                 <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Dismiss" onClick={() => setHandoff(null)}><X className="h-3.5 w-3.5" /></Button>
               </div>
             )}
-            <Composer workspace={general} value={input} onChange={setInput} onSend={() => handleSend()} busy={sending || isStreaming || !!running} disabled={loadingMessages} placeholder={activeTask ? "Answer above, or ask something else…" : mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps}>
+            <Composer workspace={general} saveOnly={general} value={input} onChange={setInput} onSend={() => handleSend()} busy={sending || isStreaming || !!running} disabled={loadingMessages} placeholder={general ? "Write a message to save…" : activeTask ? "Answer above, or ask something else…" : mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps}>
               <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-muted-foreground"><ModIcon className="h-3 w-3" aria-hidden />{mod.title}</span>
                 <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5", hasWorkspace ? "border-success/30 bg-success/10 text-success " : "text-muted-foreground")}>{general && scope.project ? `Project: ${scope.project.name}` : hasWorkspace ? `Startup: ${workspaceLabel ?? "active"}` : "General mode"}</span>
