@@ -19,7 +19,7 @@ export function AdminMfaGate({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    setStep("loading"); setMessage(null); setCode("");
+    setStep("loading"); setMessage(null); setCode(""); setEnrollment(null); setFactorId(null);
     try {
       const next = decideMfaStep(await readMfaLevels());
       if (next === "enroll") setEnrollment(await startTotpEnrollment());
@@ -36,10 +36,20 @@ export function AdminMfaGate({ children }: { children: ReactNode }) {
     const id = step === "enroll" ? enrollment?.factorId : factorId;
     if (!id || busy) return;
     setBusy(true); setMessage(null);
-    const res = await verifyTotp(id, value, step === "enroll" ? "enrol" : "sign-in");
-    setBusy(false);
-    if (res.ok) { setStep("allowed"); return; }
-    setCode(""); setMessage((res as { message: string }).message);
+    try {
+      const res = await verifyTotp(id, value, step === "enroll" ? "enrol" : "sign-in");
+      if (res.ok) {
+        // Verify the upgraded session before mounting any privileged UI.
+        setEnrollment(null); setCode(""); setFactorId(null);
+        setStep(decideMfaStep(await readMfaLevels()) === "allowed" ? "allowed" : "error");
+        return;
+      }
+      setCode(""); setMessage((res as { message: string }).message);
+    } catch {
+      setEnrollment(null); setCode(""); setFactorId(null); setStep("error");
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (step === "allowed") return <>{children}</>;

@@ -11,6 +11,9 @@
 //     and never grants access (the limit check already happened before the work started).
 //   * Prompts, answers, tokens-as-secrets, headers and addresses are never logged. A network address is hashed before it leaves this file.
 //   * Token counts are stored exactly as the provider reported them. If the provider reported none they stay unknown (NULL), not 0.
+import { devProject, generationAllowed, GEMINI_PROVIDER, geminiAdapter, geminiReady, type CallResult } from "./gemini.ts";
+import { defaultWorkload, resolveCandidate, workloadPermitted, type Workload } from "./aiProvider.ts";
+import { reserveAndClaimModelQuota, settleModelQuota, type VerifiedTokenBounds } from "./modelQuota.ts";
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { withCors } from "./cors.ts";
 import { captureEdgeError } from "./sentry.ts";
@@ -26,6 +29,8 @@ export const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
 export const GATEWAY_PROVIDER = "lovable-gateway";
 
 export interface ReqCtx {
+  provider?: string;
+  resolvedModel?: string;
   requestId: string;
   feature: string;
   kind: "ai" | "api";
@@ -39,6 +44,9 @@ export interface ReqCtx {
   lastProviderError: string | null;
   /** per-request token caps in force for this person (the strictest across global, module, role and personal limits); null = no cap */
   caps: TokenCaps;
+  // Intentionally unset in A2.3: later activation must measure the final provider
+  // payload using a verified tokenizer/count strategy before setting these bounds.
+  verifiedQuotaBounds?: VerifiedTokenBounds;
   /** set when a request was refused BEFORE the provider call because it exceeded a cap; the wrapper returns this friendly answer */
   capResponse: Response | null;
 }
@@ -133,7 +141,7 @@ async function spendGate(admin: SupabaseClient, requestId: string, provider: str
   try {
     const { data, error } = await admin.rpc("ai_spend_begin", { _request_id: requestId, _provider: provider });
     if (error) {
-      if (error.code === "42883" || error.code === "PGRST202") { console.warn("ai_spend_gate_not_installed"); return { ok: true }; }
+      if (provider !== GEMINI_PROVIDER && (error.code === "42883" || error.code === "PGRST202")) { console.warn("ai_spend_gate_not_installed"); return { ok: true }; }
       throw new Error(error.message);
     }
     const d = data as { allowed?: boolean; code?: string } | null;
@@ -156,10 +164,23 @@ function alsoWithGlobal(also: string[] | undefined, feature: string, kind: "ai" 
   return kind === "ai" && scope === "user" && feature !== "all-ai" && !list.includes("all-ai") ? [...list, "all-ai"] : list;
 }
 
+function devGenerationBlocked() {
+  const project = Deno.env.get("SUPABASE_URL")?.replace(/\/+$/, "");
+  return !project || (project === devProject && !generationAllowed(project));
+}
+
+function budgetHold() {
+  return new Response(JSON.stringify({ error: "AI generation is paused.", code: "generation_paused" }), { status: 503, headers: J });
+}
+
 export async function beginRequest(
   admin: SupabaseClient,
-  o: { feature: string; userId: string | null; req?: Request; kind?: "ai" | "api"; operation?: string; also?: string[]; correlationId?: string },
+  o: { feature: string; userId: string | null; req?: Request; kind?: "ai" | "api"; provider?: typeof GEMINI_PROVIDER; operation?: string; also?: string[]; correlationId?: string },
 ): Promise<BeginResult> {
+  if ((o.kind ?? "ai") === "ai") o = { ...o, provider: GEMINI_PROVIDER };
+  if ((o.kind ?? "ai") === "ai" && !geminiReady()) {
+    return { ok: false, response: budgetHold() };
+  }
   const cap = await checkCapability(admin, { feature: o.feature, also: o.also, userId: o.userId, kind: o.kind ?? "ai" });
   if (!cap.ok) return { ok: false, response: cap.response };
   const scope = o.userId ? "user" : "ip";
@@ -174,7 +195,7 @@ export async function beginRequest(
     const d = data as LimitDecision & { allowed: boolean; request_id: string; max_input_tokens?: number | null; max_output_tokens?: number | null; max_total_tokens?: number | null };
     if (!d.allowed) return { ok: false, response: limitedResponse(d) };
     if ((o.kind ?? "ai") === "ai") {
-      const g = await spendGate(admin, d.request_id, GATEWAY_PROVIDER);
+      const g = await spendGate(admin, d.request_id, o.provider ?? GATEWAY_PROVIDER);
       if (!g.ok) {
         // the request row exists already: close it so it is not left "running"
         try { await admin.rpc("rl_finish", { _request_id: d.request_id, _status: "failed", _error_category: "spend_cap", _metadata: null }); } catch { /* best effort */ }
@@ -182,7 +203,7 @@ export async function beginRequest(
       }
     }
     const caps: TokenCaps = { input: d.max_input_tokens ?? null, output: d.max_output_tokens ?? null, total: d.max_total_tokens ?? null };
-    return { ok: true, ctx: { requestId: d.request_id, feature: o.feature, kind: o.kind ?? "ai", userId: o.userId, admin, startedAt: Date.now(), finished: false, deferFinish: false, lastProviderError: null, caps, capResponse: null } };
+    return { ok: true, ctx: { provider: o.provider, requestId: d.request_id, feature: o.feature, kind: o.kind ?? "ai", userId: o.userId, admin, startedAt: Date.now(), finished: false, deferFinish: false, lastProviderError: null, caps, capResponse: null } };
   } catch (e) {
     // fail closed: without a working limiter the request is not served
     console.error("rate_limiter_unavailable", { feature: o.feature, scope, reason: e instanceof Error ? e.message.slice(0, 200) : "unknown" });
@@ -213,7 +234,7 @@ export async function recordProviderCall(ctx: ReqCtx, c: {
   if (c.status === "failed") ctx.lastProviderError = c.errorCategory ?? "provider_error";
   try {
     const { error } = await ctx.admin.rpc("rl_provider_call", {
-      _request_id: ctx.requestId, _provider: c.provider ?? GATEWAY_PROVIDER, _model: c.model.slice(0, 120), _status: c.status,
+      _request_id: ctx.requestId, _provider: c.provider ?? ctx.provider ?? GATEWAY_PROVIDER, _model: c.model.slice(0, 120), _status: c.status,
       _started_at: new Date(c.startedAt).toISOString(), _duration_ms: Math.max(0, Date.now() - c.startedAt),
       _input: has && Number.isFinite(u!.input) ? Math.max(0, Math.round(u!.input as number)) : null,
       _output: has && Number.isFinite(u!.output) ? Math.max(0, Math.round(u!.output as number)) : null,
@@ -267,6 +288,7 @@ const bodyOf = (init: RequestInit): { model: string; stream: boolean } => {
  * untouched Response and keeps its own error handling. Streaming callers (ai-chat) record the call themselves when the stream ends.
  */
 export async function gatewayFetch(ctx: ReqCtx, init: RequestInit): Promise<Response> {
+  if (devGenerationBlocked()) return budgetHold();
   const { model, stream } = bodyOf(init);
   const started = Date.now();
   const capped = applyTokenCaps(ctx, String(init.body ?? "{}"));
@@ -307,7 +329,7 @@ function categoryFor(status: number, ctx: ReqCtx): string {
  * auth "required" (default): no valid sign-in = 401, before anything is counted. auth "optional": a signed-out caller is limited per network address.
  */
 export function withTelemetry(
-  o: { feature: string; kind?: "ai" | "api"; auth?: "required" | "optional"; operation?: string },
+  o: { feature: string; kind?: "ai" | "api"; auth?: "required" | "optional"; provider?: typeof GEMINI_PROVIDER; operation?: string },
   handler: (req: Request, ctx: ReqCtx) => Promise<Response>,
 ): (req: Request) => Promise<Response> {
   return withCors(async (req: Request) => {
@@ -318,7 +340,7 @@ export function withTelemetry(
       try { const { data } = await admin.auth.getClaims(token); userId = (data?.claims?.sub as string | undefined) ?? null; } catch { userId = null; }
     }
     if (!userId && (o.auth ?? "required") === "required") return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: J });
-    const b = await beginRequest(admin, { feature: o.feature, userId, req, kind: o.kind ?? "ai", operation: o.operation });
+    const b = await beginRequest(admin, { feature: o.feature, userId, req, provider: o.provider, kind: o.kind ?? "ai", operation: o.operation });
     if (!b.ok) return b.response;
     const ctx = b.ctx;
     try {
@@ -333,4 +355,73 @@ export function withTelemetry(
       return new Response(JSON.stringify({ error: "Something went wrong. Please try again." }), { status: 500, headers: J });
     }
   });
+}
+
+// Gemini callers must have passed the limiter and reserved the matching provider.
+// No automatic retries: another request can consume another quota and budget.
+export async function geminiFetch(
+  ctx: ReqCtx, init: RequestInit, workload: Workload = defaultWorkload(ctx.feature),
+  afterStream?: (result: CallResult) => Promise<void>,
+): Promise<Response> {
+  if (!ctx.userId || ctx.finished || ctx.kind !== "ai" || ctx.provider !== GEMINI_PROVIDER || !geminiReady() || !workloadPermitted(ctx.feature, workload)) {
+    return unavailableResponse();
+  }
+  const route = await resolveCandidate(workload, async w => {
+    const { data, error } = await ctx.admin.rpc("ai_control_resolve", { _workload: w });
+    if (error) throw new Error("Configuration unavailable");
+    return data;
+  }).catch(() => null);
+  if (!route || !route.generation_allowed || route.provider !== GEMINI_PROVIDER || !route.model) return unavailableResponse();
+  const capped = applyTokenCaps(ctx, String(init.body ?? "{}"));
+  if ("refuse" in capped) return capped.refuse.clone();
+  const body = JSON.parse(capped.body);
+  const bounds = ctx.verifiedQuotaBounds;
+  if (!bounds || bounds.output !== body.max_tokens || bounds.input > route.input_limit! || bounds.output > route.output_limit!) return unavailableResponse();
+  const identity = { requestId: ctx.requestId, userId: ctx.userId, workload };
+  const rpc = async (name: string, args: Record<string, unknown>) => await ctx.admin.rpc(name, args);
+  const reservation = await reserveAndClaimModelQuota(rpc, identity, bounds);
+  // Even a future application flag cannot bypass the independent database claim.
+  if (!reservation) return unavailableResponse();
+  const startedAt = Date.now();
+  let providerRequestId: string | null = null;
+  const record = async (result: CallResult) => {
+    if (!await settleModelQuota(rpc, identity, reservation, result)) {
+      console.error("model_quota_settlement_failed", { feature: ctx.feature });
+    }
+    await recordProviderCall(ctx, { ...result, provider: GEMINI_PROVIDER, model: route.model!, startedAt, providerRequestId });
+  };
+  let usage: Usage | null = null;
+  try {
+    ctx.resolvedModel = route.model;
+    const response = await geminiAdapter.request(route, body, init.signal ?? undefined);
+    providerRequestId = response.headers.get("x-request-id");
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      await record({ status: "failed", usage, errorCategory: statusCategory(response.status) });
+      return Response.json({ error: "Generation unavailable" }, { status: response.status === 429 ? 429 : 502 });
+    }
+    if (body.stream && response.body) {
+      const stream = geminiAdapter.stream(response.body, async result => {
+        await record({ status: result.status, usage: result.usage, errorCategory: result.errorCategory });
+        try {
+          if (afterStream) await afterStream(result);
+        } finally {
+          await finishRequest(ctx, result.status, result.errorCategory ?? null);
+        }
+      });
+      ctx.deferFinish = true;
+      return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
+    }
+    const chunk = await response.json();
+    usage = geminiAdapter.usage(chunk);
+    const result = geminiAdapter.decode(chunk, body.tools?.[0]?.function?.name);
+    await record({ status: "succeeded", usage });
+    return Response.json(result);
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "";
+    const timeout = name === "TimeoutError";
+    await record({ status: name === "AbortError" ? "cancelled" : "failed", usage,
+      errorCategory: timeout ? "provider_timeout" : "provider_error" });
+    return Response.json({ error: "Generation unavailable" }, { status: timeout ? 504 : 502 });
+  }
 }

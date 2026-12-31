@@ -21,6 +21,9 @@ describe("decideMfaStep", () => {
   it("opens only for a session that already completed MFA", () => {
     expect(decideMfaStep({ currentLevel: "aal2", nextLevel: "aal2", verifiedTotp: 1 })).toBe("allowed");
   });
+  it("does not accept a stale AAL2 token after factor removal", () => {
+    expect(decideMfaStep({ currentLevel: "aal2", nextLevel: "aal1", verifiedTotp: 0 })).toBe("enroll");
+  });
   it("asks for a code when an authenticator is enrolled but this sign-in has not used it", () => {
     expect(decideMfaStep({ currentLevel: "aal1", nextLevel: "aal2", verifiedTotp: 1 })).toBe("challenge");
     expect(decideMfaStep({ currentLevel: "aal1", nextLevel: "aal1", verifiedTotp: 1 })).toBe("challenge");

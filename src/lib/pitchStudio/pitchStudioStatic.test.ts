@@ -128,7 +128,7 @@ describe("pitch-evaluate (static)", () => {
     expect(evalFn).toMatch(/status: "failed", error_category: category/); expect(evalFn).toMatch(/duplicate: true/); expect(evalFn).toMatch(/23505/);
   });
   it("calls the AI only through the recording gateway helper, with a timeout and one retry for malformed output", () => {
-    expect(evalFn).toContain("gatewayFetch(ctx"); expect(evalFn).not.toMatch(/fetch\(\s*["'`]https:\/\/ai\.gateway/); expect(evalFn).toContain("AbortSignal.timeout"); expect(evalFn).toMatch(/attempt < 2/);
+    expect(evalFn).toContain("geminiFetch(ctx"); expect(evalFn).not.toMatch(/fetch\(\s*["'`]https:\/\/ai\.gateway/); expect(evalFn).toContain("AbortSignal.timeout"); expect(evalFn).toMatch(/attempt < 2/);
   });
   it("does not log the pitch, the prompt or the answer", () => {
     for (const fnSrc of [evalFn, regenFn]) for (const l of fnSrc.split("\n").filter((x) => /console\.(log|error|warn)/.test(x))) expect(l).not.toMatch(/input\.content|input\.title|\bprompt\b|\banswer\b|\bstartup\b|\bsystem\b|\buser\b\s*[,)]|pitch\b\s*[,)]/);

@@ -1,12 +1,11 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { requireUser } from "../_shared/auth.ts";
-import { withTelemetry, gatewayFetch } from "../_shared/guard.ts";
+import { withTelemetry, geminiFetch } from "../_shared/guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-serve(withTelemetry({ feature: "idea-explorer", kind: "ai" }, async (req, ctx) => {
+Deno.serve(withTelemetry({ feature: "idea-explorer", kind: "ai" }, async (req, ctx) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
     try {
@@ -17,8 +16,6 @@ serve(withTelemetry({ feature: "idea-explorer", kind: "ai" }, async (req, ctx) =
     const { idea } = await req.json();
     if (!idea) throw new Error("Missing idea input");
 
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
 
     const systemPrompt = `You are a startup strategist and innovation consultant. 
 Given a rough idea, expand it into deep structured insights.
@@ -37,14 +34,13 @@ RULES:
 - Each insight should be actionable and specific
 - Return ONLY valid JSON, no markdown`;
 
-    const response = await gatewayFetch(ctx, {
+    const response = await geminiFetch(ctx, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
+
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: `Idea: ${idea}` },
@@ -95,8 +91,8 @@ RULES:
           status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      const t = await response.text();
-      console.error("AI error:", response.status, t);
+      await response.body?.cancel();
+      console.error("AI error:", response.status);
       throw new Error("AI gateway error");
     }
 
@@ -114,8 +110,8 @@ RULES:
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
-    console.error("idea-explorer error:", e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }), {
+    console.error("idea-explorer error:", e instanceof Error ? e.name : "unknown");
+    return new Response(JSON.stringify({ error: "Request failed. Please try again." }), {
       status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

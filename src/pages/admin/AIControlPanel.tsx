@@ -1,3 +1,4 @@
+import { phase1Enabled } from "@/lib/phase1Availability";
 import { useEffect, useMemo, useState } from "react";
 import { Brain, Zap, Database, Clock, Save, Info } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -8,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog, ErrorBlock, LoadingBlock, PageHeader, StatTile, formatWhen } from "@/components/admin/AdminUI";
 import { WeightSliders } from "@/components/admin/WeightSliders";
 import PitchBenchmarks from "@/components/admin/PitchBenchmarks";
+import AIProviderControl from "@/components/admin/AIProviderControl";
 import AICapabilityRegistry from "@/components/admin/AICapabilityRegistry";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAdminAiSettings, useAdminAiUsage, useUpdateAiSettings } from "@/hooks/useAdmin";
@@ -45,7 +47,8 @@ export default function AIControlPanel() {
       <PageHeader icon={Brain} section="Intelligence" title="AI Control" description="Choose how idea scores are weighted and switch AI features on or off. Saved changes apply to the next request." />
 
       <Tabs defaultValue="settings" className="space-y-6">
-        <TabsList><TabsTrigger value="settings">Settings &amp; benchmarks</TabsTrigger><TabsTrigger value="registry">Feature registry</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="settings">Settings &amp; benchmarks</TabsTrigger><TabsTrigger value="registry">Feature registry</TabsTrigger>{phase1Enabled && <TabsTrigger value="providers">Providers &amp; models</TabsTrigger>}</TabsList>
+        {phase1Enabled && <TabsContent value="providers" className="mt-0"><AIProviderControl /></TabsContent>}
         <TabsContent value="registry" className="mt-0"><AICapabilityRegistry /></TabsContent>
         <TabsContent value="settings" className="mt-0 space-y-6">
       <section aria-label="Usage in the last 24 hours">

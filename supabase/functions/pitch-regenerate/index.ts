@@ -5,20 +5,19 @@
 //   * the AI may improve wording and structure only. It may NOT add facts. Anything missing becomes a [placeholder] or an "evidence needed" note.
 //   * a deterministic check (findNewNumbers) flags any number in the rewrite that the founder never stated; one retry, then it is flagged, never hidden
 //   * nothing is saved here and no score is produced. The person edits, then saves a version (their own RLS-protected row) and re-evaluates.
-import { withTelemetry, gatewayFetch, GUARD_CORS, type ReqCtx } from "../_shared/guard.ts";
+import { withTelemetry, geminiFetch, GUARD_CORS, type ReqCtx } from "../_shared/guard.ts";
 import { getContext, contextLabel, type ContextId } from "../_shared/pitchEngine.ts";
 import { parseRegenAnswer, findNewNumbers, REGEN_VERSION } from "../_shared/pitchRegen.ts";
 
 const J = { ...GUARD_CORS, "Content-Type": "application/json" };
 const reply = (status: number, body: Record<string, unknown>) => new Response(JSON.stringify(body), { status, headers: J });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MODEL = "google/gemini-3-flash-preview";
 const lines = (a: unknown, n = 10) => (Array.isArray(a) ? a.slice(0, n).map((x) => `- ${String(x).slice(0, 400)}`).join("\n") : "") || "(none)";
 
-async function askAi(ctx: ReqCtx, system: string, user: string, key: string): Promise<{ ok: true; data: unknown } | { ok: false; category: string }> {
-  const res = await gatewayFetch(ctx, {
-    method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: MODEL, messages: [{ role: "system", content: system }, { role: "user", content: user }] }), signal: AbortSignal.timeout(100_000),
+async function askAi(ctx: ReqCtx, system: string, user: string): Promise<{ ok: true; data: unknown } | { ok: false; category: string }> {
+  const res = await geminiFetch(ctx, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages: [{ role: "system", content: system }, { role: "user", content: user }] }), signal: AbortSignal.timeout(100_000),
   });
   if (!res.ok) { await res.text().catch(() => ""); return { ok: false, category: ctx.lastProviderError ?? "provider_error" }; }
   const j = await res.json().catch(() => null);
@@ -74,13 +73,11 @@ Weaknesses:\n${lines(q.weaknesses)}\nMissing information:\n${lines(q.missingInfo
 Return JSON in exactly this shape:
 {"improved_pitch": "the full rewritten pitch as plain text", "changes": [{"kind": "wording"|"structure"|"placeholder", "note": "what changed and why"}], "evidence_needed": ["what the founder must supply"], "assumptions": ["any assumption, labelled as an assumption"]}`;
 
-  const key = Deno.env.get("LOVABLE_API_KEY");
-  if (!key) return reply(503, { error: "The AI service is not configured." });
 
   let result: Extract<ReturnType<typeof parseRegenAnswer>, { ok: true }>["value"] | null = null; let newNumbers: string[] = []; let lastCategory = "malformed_ai_response";
   for (let attempt = 0; attempt < 2 && !result; attempt++) {
     const extra = attempt === 0 ? "" : `\nYour previous answer ${newNumbers.length ? `contained numbers that are not in the pitch or startup context (${newNumbers.slice(0, 8).join(", ")}). Remove them or replace them with [placeholders]` : "was not valid JSON in the required shape"}. Answer with ONLY the JSON object.`;
-    const r = await askAi(ctx, system + extra, user, key);
+    const r = await askAi(ctx, system + extra, user);
     if (!r.ok) { lastCategory = r.category; if (r.category !== "malformed_ai_response") break; continue; }
     const p = parseRegenAnswer(r.data);
     if (!p.ok) { lastCategory = "malformed_ai_response"; continue; }

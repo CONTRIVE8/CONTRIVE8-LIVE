@@ -5,10 +5,19 @@ import type { Database } from './types';
 const SUPABASE_URL = "https://hgbuphpufacjkcjquupd.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhnYnVwaHB1ZmFjamtjanF1dXBkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njg2Mzc0ODUsImV4cCI6MjA4NDIxMzQ4NX0.wBukNtj0UwtfMi5ZwhTXOheNDNyDt_znVZ9jDjbv_Jw";
 
+// Optional isolated development/staging backend. Keep the production default
+// unchanged when no override is supplied. A custom URL must have its own
+// publishable key; never send the default production key to a different host.
+const configuredUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, "");
+const configuredKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+if (configuredUrl && configuredUrl !== SUPABASE_URL && !configuredKey) {
+  throw new Error("VITE_SUPABASE_PUBLISHABLE_KEY is required for a custom Supabase URL");
+}
+
 // Import the supabase client like this:
 // import { supabase } from "@/integrations/supabase/client";
 
-export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+export const supabase = createClient<Database>(configuredUrl || SUPABASE_URL, configuredKey || SUPABASE_PUBLISHABLE_KEY, {
   auth: {
     storage: localStorage,
     persistSession: true,

@@ -1,6 +1,7 @@
-import { Bot, Compass, Target, Gauge, Presentation, Lightbulb, type LucideIcon } from "lucide-react";
+import { Bot, Compass, Target, Gauge, Presentation, Lightbulb, Sparkles, type LucideIcon } from "lucide-react";
 
 export type AIModuleKey =
+  | "general"
   | "mentor"
   | "explorer"
   | "strategy"
@@ -18,6 +19,23 @@ export interface AIModule {
   placeholder: string;
   suggestions: string[];
 }
+
+/** The conversation-first entry point. The original modules remain addressable. */
+export const GENERAL_MODULE: AIModule = {
+  key: "general",
+  title: "CONTRIVER AI",
+  short: "General conversation",
+  description: "Your workspace for learning, innovation, research and execution.",
+  icon: Sparkles,
+  accent: "from-primary to-primary",
+  placeholder: "Ask CONTRIVER AI anything…",
+  suggestions: [
+    "Explain a concept I want to learn",
+    "Help me understand a coding problem",
+    "Help me develop a startup idea",
+    "Help me write and refine a document",
+  ],
+};
 
 export const AI_MODULES: AIModule[] = [
   {
@@ -151,5 +169,5 @@ export function groupByDate<T extends { updated_at: string; is_pinned?: boolean 
 }
 
 export function getModule(key: string | undefined): AIModule {
-  return AI_MODULES.find((m) => m.key === key) ?? AI_MODULES[0];
+  return key === "general" ? GENERAL_MODULE : AI_MODULES.find((m) => m.key === key) ?? AI_MODULES[0];
 }

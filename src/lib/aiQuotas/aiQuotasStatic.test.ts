@@ -39,7 +39,8 @@ describe("edge gate", () => {
   it("refuses with a structured body: code, reason, limit, used, reset and retry-after", () => { for (const k of ["code", "reason", "limit:", "used:", "reset_at", "retry_after_seconds"]) expect(guard, k).toContain(k); });
   it("the refusal text never names the feature id, policy, role or admin setting", () => { const m = /export function quotaMessage[\s\S]*?\n}\n/.exec(guard)![0]; expect(m).not.toMatch(/\$\{d\.limited_feature\}|policy|role_scope|override/i); });
   it("per-request token caps apply to the normal gateway call and to the streamed ai-chat call", () => {
-    expect(guard).toMatch(/gatewayFetch[\s\S]*?applyTokenCaps\(ctx/); expect(readFileSync(join(ROOT, "supabase/functions/ai-chat/index.ts"), "utf8")).toMatch(/applyTokenCaps\(ctx/);
+    expect(guard).toMatch(/gatewayFetch[\s\S]*?applyTokenCaps\(ctx/); expect(readFileSync(join(ROOT, "supabase/functions/ai-chat/index.ts"), "utf8")).toMatch(/geminiFetch\(ctx/);
+    expect(guard).toMatch(/export async function geminiFetch[\s\S]*applyTokenCaps\(ctx[\s\S]*if \("refuse" in capped\) return[\s\S]*reserveAndClaimModelQuota[\s\S]*geminiAdapter.request/);
   });
   it("a refused-by-cap request makes no provider call", () => { expect(guard).toMatch(/if \("refuse" in capped\) return capped\.refuse/); });
   it("the wrapper returns the clear cap refusal instead of a generic error", () => { expect(guard).toMatch(/ctx\.capResponse && res\.status >= 400\) res = ctx\.capResponse/); });

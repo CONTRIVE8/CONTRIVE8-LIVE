@@ -10,7 +10,7 @@
 //   5 the score is calculated by pitchEngine.ts (deterministic; the AI never supplies weights or the final number)
 //   6 the result is saved once with the exact configuration it used. A failure is saved as "failed" with no invented content.
 // A repeated submission (same request_key) returns the existing evaluation instead of running again.
-import { withTelemetry, gatewayFetch, GUARD_CORS, type ReqCtx } from "../_shared/guard.ts";
+import { withTelemetry, geminiFetch, GUARD_CORS, type ReqCtx } from "../_shared/guard.ts";
 import {
   PITCH_ENGINE_VERSION, CONTEXT_IDS, STAGE_IDS, getContext, validateBenchmark, scoreEvaluation, parseAiAnswer, verifyEvidence, enabledCriteria, bandsFor, stageLabel, PENDING_MESSAGE,
   ciosRequirements, sourceOf, CIOS_PENDING_MESSAGE,
@@ -22,7 +22,6 @@ import type { CiosEvalRow } from "../_shared/ciosContext.ts";
 const J = { ...GUARD_CORS, "Content-Type": "application/json" };
 const reply = (status: number, body: Record<string, unknown>) => new Response(JSON.stringify(body), { status, headers: J });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MODEL = "google/gemini-3-flash-preview";
 const MAX_PITCH_CHARS = 40_000;
 
 interface ConfigRow { id: string; context: ContextId; version: string; name: string; scale_min: number; scale_max: number; criteria: BenchmarkConfig["criteria"]; adjustments: BenchmarkConfig["adjustments"]; source: string; scoring_rule: string }
@@ -71,10 +70,10 @@ Criteria:\n${enabledCriteria(opts.cfg).filter((c) => sourceOf(c) !== "cios").map
   return { system, user };
 }
 
-async function askAi(ctx: ReqCtx, system: string, user: string, key: string): Promise<{ ok: true; data: unknown } | { ok: false; category: string }> {
-  const res = await gatewayFetch(ctx, {
-    method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: MODEL, messages: [{ role: "system", content: system }, { role: "user", content: user }] }), signal: AbortSignal.timeout(100_000),
+async function askAi(ctx: ReqCtx, system: string, user: string): Promise<{ ok: true; data: unknown } | { ok: false; category: string }> {
+  const res = await geminiFetch(ctx, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages: [{ role: "system", content: system }, { role: "user", content: user }] }), signal: AbortSignal.timeout(100_000),
   });
   if (!res.ok) { await res.text().catch(() => ""); return { ok: false, category: ctx.lastProviderError ?? "provider_error" }; }
   const j = await res.json().catch(() => null);
@@ -151,14 +150,12 @@ Deno.serve(withTelemetry({ feature: "pitch-evaluate", kind: "ai" }, async (req, 
     return reply(status, { error: message, evaluationId: evalId, code: category });
   };
 
-  const key = Deno.env.get("LOVABLE_API_KEY");
-  if (!key) return await fail("not_configured", 503, "The AI service is not configured.");
   const { system, user } = buildPrompt({ context: context as ContextId, cfg, stage, title: input.title, pitch: input.content.slice(0, MAX_PITCH_CHARS), startup });
 
   // one retry only for a malformed answer; a provider failure is not retried here (the person can try again)
   let answer = null as ReturnType<typeof parseAiAnswer> | null; let lastCategory = "malformed_ai_response";
   for (let attempt = 0; attempt < 2 && !(answer && answer.ok); attempt++) {
-    const r = await askAi(ctx, attempt === 0 ? system : `${system}\nYour previous answer was not valid JSON in the required shape. Answer with ONLY the JSON object.`, user, key);
+    const r = await askAi(ctx, attempt === 0 ? system : `${system}\nYour previous answer was not valid JSON in the required shape. Answer with ONLY the JSON object.`, user);
     if (!r.ok) { lastCategory = r.category; if (r.category !== "malformed_ai_response") break; continue; }
     answer = parseAiAnswer(r.data, cfg);
     if (!answer.ok) lastCategory = "malformed_ai_response";

@@ -1,5 +1,12 @@
 // Pure helpers for reading what an AI provider reported. No imports and no Deno APIs, so they are unit tested in the app's test suite.
-export interface Usage { input?: number | null; output?: number | null; cached?: number | null }
+// Exact Gemini fields are preserved separately from legacy normalized usage.
+export type GeminiReportedUsage = Partial<Record<"promptTokenCount" | "candidatesTokenCount" | "cachedContentTokenCount" | "thoughtsTokenCount" | "totalTokenCount", number>>;
+export interface Usage {
+  input?: number | null;
+  output?: number | null;
+  cached?: number | null;
+  reported?: GeminiReportedUsage;
+}
 
 /** The usage block the provider returned (OpenAI-compatible shape). Anything not a number is treated as not reported. */
 export function readUsage(j: unknown): Usage | null {

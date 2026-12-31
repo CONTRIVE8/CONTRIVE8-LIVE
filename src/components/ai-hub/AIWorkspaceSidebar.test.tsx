@@ -1,4 +1,5 @@
 /** Workspace sidebar: modules, history grouping, search, rename, pin, delete with confirmation, compact mode, account links. */
+vi.mock("@/lib/phase1Availability", () => ({ phase1Enabled: true }));
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@/test/dom";
@@ -6,9 +7,18 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from "@/test/dom"
 const h = vi.hoisted(() => ({
   convs: [] as { id: string; title: string; module_type: string; updated_at: string; is_pinned: boolean; is_favorite: boolean; share_slug: string | null }[],
   update: vi.fn(), remove: vi.fn(), toast: vi.fn(), navigate: vi.fn(), search: [] as string[], loading: false,
+  projects: [] as { id: string; name: string }[], project: null as { id: string; name: string } | null, createProject: vi.fn(), renameProject: vi.fn(), deleteProject: vi.fn(),
 }));
 vi.mock("@/hooks/useAIConversations", () => ({
   useAIConversations: (_m?: string, s?: string) => { h.search.push(s ?? ""); return { list: { data: h.convs, isLoading: h.loading, isError: false, refetch: vi.fn() }, update: { mutate: h.update, mutateAsync: h.update, isPending: false }, remove: { mutateAsync: h.remove } }; },
+}));
+vi.mock("@/hooks/useAIProjectScope", () => ({
+  useAIProjectScope: () => ({
+    list: { data: h.projects, isLoading: false, isError: false }, project: h.project,
+    create: { mutateAsync: h.createProject, isPending: false },
+    rename: { mutateAsync: h.renameProject, isPending: false },
+    remove: { mutateAsync: h.deleteProject, isPending: false },
+  }),
 }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ profile: { full_name: "Asha Rao", avatar_url: null } }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: h.toast }) }));
@@ -23,7 +33,7 @@ const conv = (id: string, title: string, days: number, extra: object = {}) => ({
 const show = (props: Partial<React.ComponentProps<typeof AIWorkspaceSidebar>> = {}) => render(<MemoryRouter><AIWorkspaceSidebar moduleKey="strategy" conversationId="c1" {...props} /></MemoryRouter>);
 const openMenu = (title: string) => fireEvent.keyDown(screen.getByRole("button", { name: `Options for ${title}` }), { key: "Enter" });
 
-beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); h.search = []; h.loading = false; h.update.mockResolvedValue(undefined); h.remove.mockResolvedValue(undefined);
+beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); h.search = []; h.loading = false; h.projects = []; h.project = null; h.createProject.mockResolvedValue({ id: "p-new", name: "New project" }); h.renameProject.mockResolvedValue(undefined); h.deleteProject.mockResolvedValue(undefined); h.update.mockResolvedValue(undefined); h.remove.mockResolvedValue(undefined);
   h.convs = [conv("c1", "Pricing for SaaS", 0), conv("c2", "Unit economics", 1), conv("c3", "Launch plan", 4), conv("c4", "Old idea", 30), conv("c5", "Pinned chat", 10, { is_pinned: true })]; });
 afterEach(cleanup);
 
@@ -121,5 +131,57 @@ describe("AIWorkspaceSidebar", () => {
     expect(screen.getByRole("button", { name: /CONTRIVER AI modules/i }).getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: /CONTRIVER AI modules/i }));
     expect(document.querySelector("#ai-module-list")).not.toBeNull();
+  });
+});
+
+describe("conversation-first projects", () => {
+  it("opens general chat and keeps startup tools secondary", () => {
+    show({ moduleKey: "general", conversationId: null });
+    expect(screen.getByRole("button", { name: /Startup tools/i }).getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    expect(h.navigate).toHaveBeenCalledWith("/dashboard/ai");
+  });
+
+  it("creates a private project and opens its draft", async () => {
+    show({ moduleKey: "general", conversationId: null });
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+    fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "New project" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.createProject).toHaveBeenCalledWith("New project"));
+    expect(h.navigate).toHaveBeenCalledWith("/dashboard/ai/general?project=p-new");
+  });
+
+  it("opens a project and filters its visible conversation history", () => {
+    h.projects = [{ id: "p1", name: "Project one" }];
+    h.project = h.projects[0];
+    h.convs = [conv("private", "Project conversation", 0, { module_type: "general", project_id: "p1" }), conv("other", "Other conversation", 0)];
+    show({ moduleKey: "general", conversationId: null });
+    expect(screen.getByRole("link", { name: "Project conversation" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Other conversation" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    expect(h.navigate).toHaveBeenCalledWith("/dashboard/ai/general?project=p1");
+  });
+
+  it("moves a private general conversation but never offers direct sharing inside a project", async () => {
+    h.projects = [{ id: "p1", name: "Project one" }];
+    h.convs = [conv("private", "Project conversation", 0, { module_type: "general", project_id: "p1", is_shared: false })];
+    show({ moduleKey: "general", conversationId: "private" });
+    openMenu("Project conversation");
+    expect(screen.queryByRole("menuitem", { name: "Share link" })).toBeNull();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Move to project" }));
+    fireEvent.click(await screen.findByRole("button", { name: "General conversations" }));
+    await waitFor(() => expect(h.update).toHaveBeenCalledWith({ id: "private", patch: { project_id: null } }));
+  });
+
+  it("confirms project deletion and preserves history by using the project-only delete", async () => {
+    h.projects = [{ id: "p1", name: "Project one" }];
+    show({ moduleKey: "general", conversationId: null });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Project options for Project one" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete project" }));
+    expect(await screen.findByText("Delete this project?")).toBeTruthy();
+    expect(h.deleteProject).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Delete project" }));
+    await waitFor(() => expect(h.deleteProject).toHaveBeenCalledWith("p1"));
+    expect(h.remove).not.toHaveBeenCalled();
   });
 });

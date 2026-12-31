@@ -1,7 +1,6 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.90.1";
+import { createClient } from "npm:@supabase/supabase-js@2";
 import { guardModule } from "../_shared/aiConfig.ts";
-import { withTelemetry, gatewayFetch } from "../_shared/guard.ts";
+import { withTelemetry, geminiFetch } from "../_shared/guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
@@ -28,16 +27,12 @@ For each idea, provide:
 
 Be creative, practical, and inspiring. Generate ideas that could genuinely become successful startups.`;
 
-serve(withTelemetry({ feature: "idea-generator", kind: "ai" }, async (req, ctx) => {
+Deno.serve(withTelemetry({ feature: "idea-generator", kind: "ai" }, async (req, ctx) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
-    }
 
     const { domain, problemArea, constraints, budgetConstraints, count: rawCount = 3, mode, idea } = await req.json();
     const count = Math.min(5, Math.max(1, Math.floor(Number(rawCount)) || 3));
@@ -97,14 +92,13 @@ Provide a comprehensive budget estimate as a JSON object with this exact structu
 Include categories like: Development, Design/UX, Infrastructure/Hosting, Marketing/Launch, Legal/Compliance, Team/Freelancers, Tools/Subscriptions, Contingency. Only include relevant categories.
 Be realistic and practical. Consider both bootstrapped and funded scenarios in your estimates.`;
 
-      const budgetResponse = await gatewayFetch(ctx, {
+      const budgetResponse = await geminiFetch(ctx, {
         method: "POST",
         headers: {
-          "Authorization": `Bearer ${LOVABLE_API_KEY}`,
+
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "google/gemini-3-flash-preview",
           messages: [
             { role: "system", content: "You are a startup financial advisor. Provide realistic, detailed budget estimates for startup ideas. Always respond with valid JSON." },
             { role: "user", content: budgetPrompt }
@@ -113,8 +107,8 @@ Be realistic and practical. Consider both bootstrapped and funded scenarios in y
       });
 
       if (!budgetResponse.ok) {
-        const errorText = await budgetResponse.text();
-        console.error("Budget estimation error:", budgetResponse.status, errorText);
+        await budgetResponse.body?.cancel();
+        console.error("Budget estimation error:", budgetResponse.status);
         if (budgetResponse.status === 429) {
           return new Response(
             JSON.stringify({ error: "AI features are experiencing high demand. Please try again in a few moments." }),
@@ -126,7 +120,7 @@ Be realistic and practical. Consider both bootstrapped and funded scenarios in y
 
       const budgetData = await budgetResponse.json();
       const budgetText = budgetData.choices?.[0]?.message?.content;
-      
+
       if (!budgetText) throw new Error("No response from AI");
 
       let budgetResult;
@@ -152,7 +146,7 @@ Be realistic and practical. Consider both bootstrapped and funded scenarios in y
     }
 
     const budgetInfo = budgetConstraints || constraints || "";
-    
+
     const userPrompt = `
 Generate ${count} innovative startup ideas for the following:
 
@@ -187,14 +181,13 @@ Provide ideas as a JSON object with this structure:
 
 Make each idea unique, creative, and practically viable. Focus on ideas that solve real problems and have clear paths to validation.`;
 
-    const response = await gatewayFetch(ctx, {
+    const response = await geminiFetch(ctx, {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${LOVABLE_API_KEY}`,
+
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userPrompt }
@@ -203,9 +196,9 @@ Make each idea unique, creative, and practically viable. Focus on ideas that sol
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error("Lovable AI Gateway error:", response.status, errorText);
-      
+      await response.body?.cancel();
+      console.error("AI provider error:", response.status);
+
       if (response.status === 429) {
         return new Response(
           JSON.stringify({ error: "AI features are experiencing high demand. Please try again in a few moments." }),
@@ -223,7 +216,7 @@ Make each idea unique, creative, and practically viable. Focus on ideas that sol
 
     const data = await response.json();
     const textContent = data.choices?.[0]?.message?.content;
-    
+
     if (!textContent) {
       throw new Error("No response from AI");
     }
@@ -237,7 +230,7 @@ Make each idea unique, creative, and practically viable. Focus on ideas that sol
         throw new Error("No JSON found in response");
       }
     } catch (parseError) {
-      console.error("JSON parse error:", parseError);
+      console.error("JSON parse error:", parseError instanceof Error ? parseError.name : "unknown");
       result = { ideas: [], rawContent: textContent };
     }
 
@@ -256,9 +249,9 @@ Make each idea unique, creative, and practically viable. Focus on ideas that sol
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
-    console.error("Idea Generator error:", error);
+    console.error("Idea Generator error:", error instanceof Error ? error.name : "unknown");
     return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }),
+      JSON.stringify({ error: "Request failed. Please try again." }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }

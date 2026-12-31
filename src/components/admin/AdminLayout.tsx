@@ -1,8 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { AdminSidebar } from "./AdminSidebar";
+import { AdminMfaGate } from "./AdminMfaGate";
 import { Sun, Moon, ShieldAlert } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { usePendingCounts } from "@/hooks/useAdmin";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { AdminApiError } from "@/lib/adminApi";
+import { supabase } from "@/integrations/supabase/client";
 
 /**
  * The server is the real gatekeeper: this call is made by every admin page load and again every minute. If the database says
@@ -67,8 +69,54 @@ function AdminLayoutInner() {
   );
 }
 
-// Admin two-step verification is switched off for now. To bring it back: wrap this in <AdminMfaGate> (./AdminMfaGate), run
-// docs/security/ADMIN_MFA_OFF_ON.sql (turn ON), and set the edge secret ADMIN_MFA_REQUIRED=true.
+// DEV uses the existing administrator-only RLS-protected security setting.
+// A missing row (e.g. AAL1 with MFA enforced), failure, or any value other
+// than literal false requires MFA. This screen is not a security boundary;
+// RPCs still check the authenticated user and the live DB policy.
+function DevAdminLayout() {
+  const [required, setRequired] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    async function readPolicy() {
+      try {
+        // Generated database types predate security_settings. Use a narrow
+        // typed read-only interface rather than changing generated types.
+        const client = supabase as unknown as {
+          from(table: "security_settings"): {
+            select(columns: "value"): {
+              eq(column: "key", key: "admin_mfa_enforced"): {
+                maybeSingle(): PromiseLike<{ data: { value: unknown } | null; error: unknown }>;
+              };
+            };
+          };
+        };
+        const { data, error } = await client.from("security_settings").select("value")
+          .eq("key", "admin_mfa_enforced").maybeSingle();
+        if (active) setRequired(Boolean(error) || data?.value !== false);
+      } catch {
+        if (active) setRequired(true);
+      }
+    }
+    void readPolicy();
+    return () => { active = false; };
+  }, []);
+  if (required === null) {
+    return <div role="status" className="p-8 text-muted-foreground">Checking administrator security settings…</div>;
+  }
+  return required ? <AdminMfaGate><AdminLayoutInner /></AdminMfaGate> : <AdminLayoutInner />;
+}
+
 export function AdminLayout() {
+  const { user } = useAuth();
+  const backend = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, "");
+  if (backend === "https://pvtjbwhwehujmywfgtjj.supabase.co") {
+    // Explicitly approved DEV-only password preview. Never mount the enrollment
+    // component or read the UI MFA policy in this mode. ProtectedRoute and all
+    // server-side admin authorization remain active. The database is authoritative.
+    if (import.meta.env.VITE_DEV_PASSWORD_ONLY_ADMIN === "true") {
+      return <AdminLayoutInner />;
+    }
+    return <DevAdminLayout key={user?.id} />;
+  }
   return <AdminLayoutInner />;
 }

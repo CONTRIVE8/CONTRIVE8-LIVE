@@ -152,6 +152,7 @@ export type Database = {
           title: string
           updated_at: string
           user_id: string
+          project_id: string | null
           workspace_id: string | null
         }
         Insert: {
@@ -165,6 +166,7 @@ export type Database = {
           title?: string
           updated_at?: string
           user_id: string
+          project_id?: string | null
           workspace_id?: string | null
         }
         Update: {
@@ -178,7 +180,28 @@ export type Database = {
           title?: string
           updated_at?: string
           user_id?: string
+          project_id?: string | null
           workspace_id?: string | null
+        }
+        Relationships: []
+      }
+      ai_projects: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          name: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          name?: string
         }
         Relationships: []
       }

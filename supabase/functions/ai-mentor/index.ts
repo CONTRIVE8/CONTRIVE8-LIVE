@@ -1,7 +1,6 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.90.1";
+import { createClient } from "npm:@supabase/supabase-js@2";
 import { guardModule } from "../_shared/aiConfig.ts";
-import { withTelemetry, gatewayFetch } from "../_shared/guard.ts";
+import { withTelemetry, geminiFetch } from "../_shared/guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
@@ -26,19 +25,15 @@ Guidelines:
 
 Remember: You're mentoring innovators who are building the future. Be supportive, insightful, and practical.`;
 
-serve(withTelemetry({ feature: "ai-mentor", kind: "ai", auth: "optional" }, async (req, ctx) => {
+Deno.serve(withTelemetry({ feature: "ai-mentor", kind: "ai" }, async (req, ctx) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
-    }
 
     const { messages, sessionId } = await req.json();
-    
+
     if (!messages || !Array.isArray(messages)) {
       throw new Error("Messages array is required");
     }
@@ -46,21 +41,21 @@ serve(withTelemetry({ feature: "ai-mentor", kind: "ai", auth: "optional" }, asyn
     // Get auth token for saving session
     const authHeader = req.headers.get("Authorization");
     let userId: string | null = null;
-    
+
     if (authHeader) {
       const supabase = createClient(
         Deno.env.get("SUPABASE_URL") ?? "",
         Deno.env.get("SUPABASE_ANON_KEY") ?? "",
         { global: { headers: { Authorization: authHeader } } }
       );
-      
+
       const { data: { user } } = await supabase.auth.getUser();
       userId = user?.id ?? null;
       const { blocked } = await guardModule(supabase, "chat");
       if (blocked) return blocked;
     }
 
-    // Prepare messages for Lovable AI Gateway (OpenAI-compatible format)
+    // Prepare messages for AI provider (OpenAI-compatible format)
     const aiMessages = [
       { role: "system", content: SYSTEM_PROMPT },
       ...messages.map((msg: { role: string; content: string }) => ({
@@ -69,24 +64,23 @@ serve(withTelemetry({ feature: "ai-mentor", kind: "ai", auth: "optional" }, asyn
       }))
     ];
 
-    // Call Lovable AI Gateway with streaming
-    const response = await gatewayFetch(ctx, {
+    // Call AI provider with streaming
+    const response = await geminiFetch(ctx, {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${LOVABLE_API_KEY}`,
+
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
         messages: aiMessages,
         stream: true,
       }),
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error("Lovable AI Gateway error:", response.status, errorText);
-      
+      await response.body?.cancel();
+      console.error("AI provider error:", response.status);
+
       if (response.status === 429) {
         return new Response(
           JSON.stringify({ error: "AI features are experiencing high demand. Please try again in a few moments." }),
@@ -112,9 +106,9 @@ serve(withTelemetry({ feature: "ai-mentor", kind: "ai", auth: "optional" }, asyn
       },
     });
   } catch (error) {
-    console.error("AI Mentor error:", error);
+    console.error("AI Mentor error:", error instanceof Error ? error.name : "unknown");
     return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }),
+      JSON.stringify({ error: "Request failed. Please try again." }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }

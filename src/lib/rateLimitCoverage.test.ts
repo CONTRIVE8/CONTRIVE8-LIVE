@@ -29,8 +29,12 @@ describe("rate limit and telemetry coverage", () => {
   });
   it("ai-chat records every provider call it makes, including the streamed one", () => {
     const s = read("ai-chat/index.ts");
-    expect((s.match(/fetch\(\s*["'`]https:\/\/ai\.gateway|fetch\(GATEWAY_URL/g) ?? []).length).toBe(1);
-    expect(s).toContain("recordProviderCall"); expect(s).toContain("stream_options"); expect(s).toContain("stream_interrupted"); expect(s).toMatch(/finishRequest\(ctx, "failed", "stream_interrupted"\)/);
+    expect(s).not.toMatch(/fetch\(|GATEWAY_URL|LOVABLE_API_KEY/);
+    expect(s).toMatch(/geminiFetch\(ctx,[\s\S]*stream: true/);
+    const guard = read("_shared/guard.ts").split("export async function geminiFetch")[1];
+    expect(guard).toContain("recordProviderCall(ctx");
+    expect(guard).toMatch(/geminiAdapter.stream[\s\S]*await record[\s\S]*finishRequest\(ctx, result.status/);
+    expect(read("_shared/gemini.ts")).toContain("stream_interrupted");
   });
   it("the legacy count-then-insert limiter is no longer used anywhere", () => {
     for (const f of fns) expect(read(`${f}/index.ts`), f).not.toMatch(/checkRateLimit|checkUserRateLimit/);

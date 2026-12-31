@@ -1,6 +1,5 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.90.1";
-import { withTelemetry, gatewayFetch } from "../_shared/guard.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { withTelemetry, geminiFetch } from "../_shared/guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
@@ -17,19 +16,15 @@ When regenerating:
 
 Return the improved pitch as clear, well-structured text that the founder can use directly.`;
 
-serve(withTelemetry({ feature: "pitch-regenerator", kind: "ai" }, async (req, ctx) => {
+Deno.serve(withTelemetry({ feature: "pitch-regenerator", kind: "ai" }, async (req, ctx) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
-    }
 
     const { originalPitch, feedback, targetAudience, fundingStage } = await req.json();
-    
+
     if (!originalPitch || !feedback) {
       throw new Error("Original pitch and feedback are required");
     }
@@ -78,14 +73,13 @@ Return a JSON object:
   "tips": ["string (additional tips for delivery)"]
 }`;
 
-    const response = await gatewayFetch(ctx, {
+    const response = await geminiFetch(ctx, {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${LOVABLE_API_KEY}`,
+
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userPrompt }
@@ -94,9 +88,9 @@ Return a JSON object:
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error("Lovable AI Gateway error:", response.status, errorText);
-      
+      await response.body?.cancel();
+      console.error("AI provider error:", response.status);
+
       if (response.status === 429) {
         return new Response(
           JSON.stringify({ error: "AI features are experiencing high demand. Please try again in a few moments." }),
@@ -114,7 +108,7 @@ Return a JSON object:
 
     const data = await response.json();
     const textContent = data.choices?.[0]?.message?.content;
-    
+
     if (!textContent) {
       throw new Error("No response from AI");
     }
@@ -136,9 +130,9 @@ Return a JSON object:
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
-    console.error("Pitch Regenerator error:", error);
+    console.error("Pitch Regenerator error:", error instanceof Error ? error.name : "unknown");
     return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }),
+      JSON.stringify({ error: "Request failed. Please try again." }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }

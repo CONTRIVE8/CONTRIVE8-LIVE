@@ -40,7 +40,7 @@ function Inner({ moduleKey, conversationId, children }: Props) {
 
       <Sheet open={drawer} onOpenChange={setDrawer}>
         <SheetContent side="left" className="w-[88vw] max-w-[320px] p-0 flex flex-col">
-          <SheetHeader className="sr-only"><SheetTitle>CONTRIVER AI workspace</SheetTitle><SheetDescription>Modules and recent conversations</SheetDescription></SheetHeader>
+          <SheetHeader className="sr-only"><SheetTitle>CONTRIVER AI workspace</SheetTitle><SheetDescription>Projects and recent conversations</SheetDescription></SheetHeader>
           <AIWorkspaceSidebar moduleKey={moduleKey} conversationId={conversationId} onNavigate={() => setDrawer(false)} />
         </SheetContent>
       </Sheet>
@@ -51,9 +51,9 @@ function Inner({ moduleKey, conversationId, children }: Props) {
             <Button variant="ghost" size="icon" className="h-8 w-8 md:hidden" aria-label="Open workspace menu" onClick={() => setDrawer(true)}><Menu className="h-[18px] w-[18px]" /></Button>
             <Button variant="ghost" size="icon" className="hidden md:inline-flex h-8 w-8" aria-label={mode === "open" ? "Collapse workspace sidebar" : "Expand workspace sidebar"} aria-expanded={mode === "open"} onClick={toggle}>
               {mode === "open" ? <PanelLeftClose className="h-[18px] w-[18px]" /> : <PanelLeftOpen className="h-[18px] w-[18px]" />}</Button>
-            <Contrive8Logo variant="workspace" width={44} decorative className="hidden sm:inline-block" /><span className="flex min-w-0 items-center gap-2 text-sm font-medium" aria-live="polite"><Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden /><span className="truncate">{wm.label}</span>{moduleKey === "explorer" && <span className="text-xs text-muted-foreground">· Idea Explorer</span>}</span>
+            <Contrive8Logo variant="workspace" width={44} decorative className="hidden sm:inline-block" /><span className="flex min-w-0 items-center gap-2 text-sm font-medium" aria-live="polite"><Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden /><span className="truncate">{moduleKey === "general" ? "CONTRIVER AI" : wm.label}</span>{moduleKey === "explorer" && <span className="text-xs text-muted-foreground">· Idea Explorer</span>}</span>
           </div>
-          <div className="md:hidden"><WorkspaceContextPicker /></div>
+          {moduleKey !== "general" && <div className="md:hidden"><WorkspaceContextPicker /></div>}
         </div>
         <div className="min-h-0 flex-1">{children}</div>
       </div>

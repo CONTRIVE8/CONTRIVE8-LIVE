@@ -66,11 +66,14 @@ export function useAITaskMutations() {
 }
 
 /** What CONTRIVE8 already knows, assembled from saved records only: the active startup workspace, long-term memory, and the latest saved CIOS evaluation (an immutable snapshot, not a task answer). */
-export function useTaskContext(): { ctx: TaskContext; ready: boolean } {
-  const { data: memory, isLoading: memLoading } = useUserMemory();
-  const { activeWorkspace, activeWorkspaceId, isLoading: wsLoading } = useActiveWorkspace();
-  const latest = useLatestCiosEvaluation(activeWorkspaceId ?? null, (activeWorkspace as { updated_at?: string | null } | null)?.updated_at ?? null);
+export function useTaskContext(workspaceOverride?: string | null, enabled = true): { ctx: TaskContext; ready: boolean } {
+  const { data: memory, isLoading: memLoading } = useUserMemory(enabled);
+  const { activeWorkspace: selectedWorkspace, workspaces, isLoading: wsLoading } = useActiveWorkspace();
+  const activeWorkspace = workspaceOverride === undefined ? selectedWorkspace : workspaces.find((w) => w.id === workspaceOverride) ?? null;
+  const workspaceId = workspaceOverride === undefined ? selectedWorkspace?.id ?? null : workspaceOverride;
+  const latest = useLatestCiosEvaluation(workspaceId, activeWorkspace?.updated_at ?? null, enabled);
   const ctx = useMemo<TaskContext>(() => {
+    if (!enabled) return {};
     const ev = latest.data;
     const res = ev?.result as CiosResult | undefined;
     return {
@@ -82,7 +85,7 @@ export function useTaskContext(): { ctx: TaskContext; ready: boolean } {
         formulaVersion: ev.formula_version, stale: ev.stale || ev.formula_version !== CIOS_FORMULA_VERSION,
       } : null,
     };
-  }, [memory, activeWorkspace, latest.data]);
+  }, [enabled, memory, activeWorkspace, latest.data]);
   return { ctx, ready: !memLoading && !wsLoading };
 }
 

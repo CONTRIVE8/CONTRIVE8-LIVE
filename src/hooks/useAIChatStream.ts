@@ -87,6 +87,8 @@ export function useAIChatStream() {
           }
         }
       } catch (e) {
+        // Never persist a partial response after a failed stream.
+        assistant = "";
         setError(e instanceof Error ? e.message : "Failed");
         toast({
           title: "AI error",

@@ -61,10 +61,10 @@ export function useSaveCiosEvaluation() {
 }
 
 /** Latest evaluation for the active startup (or the person, when none is active), with its result: feeds the shared AI context. */
-export function useLatestCiosEvaluation(workspaceId: string | null, workspaceUpdatedAt?: string | null) {
+export function useLatestCiosEvaluation(workspaceId: string | null, workspaceUpdatedAt?: string | null, enabled = true) {
   const { user } = useAuth();
   return useQuery({
-    queryKey: ["cios-latest", user?.id, workspaceId ?? "none"], enabled: !!user,
+    queryKey: ["cios-latest", user?.id, workspaceId ?? "none"], enabled: !!user && enabled,
     queryFn: async (): Promise<(EvalRecord & { stale: boolean }) | null> => {
       const { data, error } = await scope(table().select("id, workspace_id, user_id, created_at, framework_id, framework_version, formula_version, benchmark_version, status, final_score, inputs, result"), user!.id, workspaceId).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (error || !data) return null;
