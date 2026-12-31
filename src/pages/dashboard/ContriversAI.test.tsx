@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+vi.mock("@/lib/phase1Availability", () => ({ phase1Enabled: true }));
 /** The chat "Pitch Studio" module was removed in favour of the benchmark-based page; old links go there, saved old chats still open. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";

@@ -1,3 +1,4 @@
+import { phase1Enabled } from "@/lib/phase1Availability";
 import { useEffect, useMemo, useState } from "react";
 import { Brain, Zap, Database, Clock, Save, Info } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -46,8 +47,8 @@ export default function AIControlPanel() {
       <PageHeader icon={Brain} section="Intelligence" title="AI Control" description="Choose how idea scores are weighted and switch AI features on or off. Saved changes apply to the next request." />
 
       <Tabs defaultValue="settings" className="space-y-6">
-        <TabsList><TabsTrigger value="settings">Settings &amp; benchmarks</TabsTrigger><TabsTrigger value="registry">Feature registry</TabsTrigger><TabsTrigger value="providers">Providers &amp; models</TabsTrigger></TabsList>
-        <TabsContent value="providers" className="mt-0"><AIProviderControl /></TabsContent>
+        <TabsList><TabsTrigger value="settings">Settings &amp; benchmarks</TabsTrigger><TabsTrigger value="registry">Feature registry</TabsTrigger>{phase1Enabled && <TabsTrigger value="providers">Providers &amp; models</TabsTrigger>}</TabsList>
+        {phase1Enabled && <TabsContent value="providers" className="mt-0"><AIProviderControl /></TabsContent>}
         <TabsContent value="registry" className="mt-0"><AICapabilityRegistry /></TabsContent>
         <TabsContent value="settings" className="mt-0 space-y-6">
       <section aria-label="Usage in the last 24 hours">

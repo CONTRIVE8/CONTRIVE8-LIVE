@@ -1,3 +1,4 @@
+import { phase1Enabled } from "@/lib/phase1Availability";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -20,7 +21,7 @@ export function useAIProjects() {
   };
   const list = useQuery({
     queryKey: key,
-    enabled: !!user,
+    enabled: phase1Enabled && !!user,
     queryFn: async (): Promise<AIProject[]> => {
       if (!user) return [];
       const { data, error } = await supabase.from("ai_projects").select("*").eq("user_id", user.id).order("created_at", { ascending: false });

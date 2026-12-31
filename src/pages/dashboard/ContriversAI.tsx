@@ -1,3 +1,4 @@
+import { phase1Enabled } from "@/lib/phase1Availability";
 import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { AIHubLayout } from "@/components/ai-hub/AIHubLayout";
 import { AIChat } from "@/components/ai-hub/AIChat";
@@ -10,7 +11,8 @@ export default function ContriversAI() {
   const projectKey = modKeyForDraft(moduleKey, conversationId, params.get("project"));
   // Pitch Studio moved to the benchmark-based page; saved old chats (with an id) still open.
   if (moduleKey === "pitch_feedback" && !conversationId) return <Navigate to="/dashboard/pitch-evaluation" replace />;
-  const mod = getModule(moduleKey ?? "general");
+  if (!phase1Enabled && moduleKey === "general") return <Navigate to="/dashboard/ai" replace />;
+  const mod = getModule(moduleKey ?? (phase1Enabled ? "general" : "mentor"));
   return (
     <AIHubLayout moduleKey={mod.key} conversationId={conversationId ?? null}>
       {/* key: switching module or chat starts from clean local state */}

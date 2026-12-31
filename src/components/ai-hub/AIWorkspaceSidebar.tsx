@@ -1,3 +1,4 @@
+import { phase1Enabled } from "@/lib/phase1Availability";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { FolderInput, HelpCircle, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search as SearchIcon, Settings, Share2, Star, Trash2, X, ChevronDown } from "lucide-react";
@@ -105,7 +106,7 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
           {!compact && !general && <WorkspaceContextPicker className="w-full justify-start" />}
         </div>
 
-        {!compact && <AIProjectsSection scope={scope} go={go} />}
+        {phase1Enabled && !compact && <AIProjectsSection scope={scope} go={go} />}
 
         {/* modules remain available as secondary navigation */}
         <nav aria-label="CONTRIVER AI modules" className={cn("shrink-0 px-3 pb-2", compact && "px-2 space-y-1 flex flex-col items-center")}>
@@ -147,7 +148,7 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
                           <DropdownMenuItem onClick={() => { setRenaming(c); setTitle(c.title); }}><Pencil className="mr-2 h-3.5 w-3.5" />Rename</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => update.mutate({ id: c.id, patch: { is_pinned: !c.is_pinned } })}>{c.is_pinned ? <PinOff className="mr-2 h-3.5 w-3.5" /> : <Pin className="mr-2 h-3.5 w-3.5" />}{c.is_pinned ? "Unpin" : "Pin"}</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => update.mutate({ id: c.id, patch: { is_favorite: !c.is_favorite } })}><Star className="mr-2 h-3.5 w-3.5" />{c.is_favorite ? "Remove favorite" : "Favorite"}</DropdownMenuItem>
-                          {canMoveToProject(c) && <DropdownMenuItem onClick={() => setMoving(c)}><FolderInput className="mr-2 h-3.5 w-3.5" />Move to project</DropdownMenuItem>}
+                          {phase1Enabled && canMoveToProject(c) && <DropdownMenuItem onClick={() => setMoving(c)}><FolderInput className="mr-2 h-3.5 w-3.5" />Move to project</DropdownMenuItem>}
                           {!c.project_id && <DropdownMenuItem onClick={() => doShare(c)}><Share2 className="mr-2 h-3.5 w-3.5" />Share link</DropdownMenuItem>}
                           <DropdownMenuSeparator />
                           <DropdownMenuItem onClick={() => setDeleting(c)} className="text-destructive focus:text-destructive"><Trash2 className="mr-2 h-3.5 w-3.5" />Delete</DropdownMenuItem>
@@ -200,7 +201,7 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
       </AlertDialog>
       <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Using CONTRIVER AI</DialogTitle><DialogDescription>Start a general conversation, organize chats in private projects, or open an existing startup tool. Guided startup tools ask for evidence and missing inputs.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Using CONTRIVER AI</DialogTitle><DialogDescription>{phase1Enabled ? "Start a general conversation, organize chats in private projects, or open an existing startup tool." : "Pick a startup tool or open an existing conversation."} Guided startup tools ask for evidence and missing inputs.</DialogDescription></DialogHeader>
           <ul className="space-y-2 text-sm">{AI_MODULES.filter((m) => m.key !== "explorer").map((m) => <li key={m.key}><span className="font-medium">{m.title}:</span> <span className="text-muted-foreground">{m.description}</span></li>)}</ul>
           <p className="text-xs text-muted-foreground">Enter sends. Shift+Enter adds a line. Scores and calculations come from CONTRIVE8's own formulas, never from the AI's guess; missing inputs are listed, not filled in.</p>
           <DialogFooter><Button variant="outline" onClick={() => setHelpOpen(false)}>Close</Button></DialogFooter>
