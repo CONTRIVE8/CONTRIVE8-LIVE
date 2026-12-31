@@ -1,19 +1,19 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ArrowUp, FileText, Loader2, Paperclip, X } from "lucide-react";
+import { ArrowUp, Save, FileText, Loader2, Paperclip, X } from "lucide-react";
 import { ACCEPT, formatSize, type Attachment } from "@/lib/attachments";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 interface Props {
   value: string; onChange: (v: string) => void; onSend: () => void; busy?: boolean; disabled?: boolean;
-  workspace?: boolean;
+  workspace?: boolean; saveOnly?: boolean;
   placeholder?: string; autoFocusKey?: string | null; children?: React.ReactNode;
   /** file attachments: shown as chips; omit onFiles to hide the paperclip (e.g. in embedded chats) */
   attachments?: Attachment[]; reading?: string[]; onFiles?: (files: File[]) => void; onRemoveAttachment?: (id: string) => void;
 }
 
 /** Rounded, auto-growing message box. Enter sends, Shift+Enter adds a line, and a message is never sent mid-IME composition. */
-export function Composer({ value, onChange, onSend, busy, disabled, workspace = false, placeholder, autoFocusKey, children, attachments = [], reading = [], onFiles, onRemoveAttachment }: Props) {
+export function Composer({ value, onChange, onSend, busy, disabled, workspace = false, saveOnly = false, placeholder, autoFocusKey, children, attachments = [], reading = [], onFiles, onRemoveAttachment }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const composerId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -58,12 +58,12 @@ export function Composer({ value, onChange, onSend, busy, disabled, workspace = 
               className="absolute left-2.5 bottom-2.5 h-9 w-9 rounded-full text-muted-foreground hover:text-foreground"><Paperclip className="h-[18px] w-[18px]" /></Button>
           </>
         )}
-        <Button type="submit" size="icon" disabled={!canSend} aria-label={busy ? "Sending" : "Send message"}
+        <Button type="submit" size="icon" disabled={!canSend} aria-label={saveOnly ? "Save message" : busy ? "Sending" : "Send message"}
           className={cn("absolute right-2.5 bottom-2.5 h-9 w-9 rounded-full transition-opacity", !canSend && "opacity-40")}>
-          {busy ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : <ArrowUp className="h-[18px] w-[18px]" />}
+          {busy ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : saveOnly ? <Save className="h-4 w-4" /> : <ArrowUp className="h-[18px] w-[18px]" />}
         </Button>
       </form>
-      <p className="mt-2 text-center text-[11px] text-muted-foreground">Enter to send · Shift+Enter for a new line · AI can make mistakes; check important facts.</p>
+      <p className="mt-2 text-center text-[11px] text-muted-foreground">{saveOnly ? "AI replies are paused. Enter saves your message in this chat. Shift+Enter adds a line." : "Enter to send · Shift+Enter for a new line · AI can make mistakes; check important facts."}</p>
     </div>
   );
 }

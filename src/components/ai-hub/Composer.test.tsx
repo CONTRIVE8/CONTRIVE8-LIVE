@@ -46,3 +46,11 @@ describe("Composer attachments", () => {
     expect(onFiles).toHaveBeenCalledWith([f]);
   });
 });
+
+it("explains paused replies and names the save action", () => {
+  const save = vi.fn();
+  render(<Composer workspace saveOnly value="Draft" onChange={vi.fn()} onSend={save} />);
+  expect(screen.getByText(/AI replies are paused/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Save message" }));
+  expect(save).toHaveBeenCalledTimes(1);
+});

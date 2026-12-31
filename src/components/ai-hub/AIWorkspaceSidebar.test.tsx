@@ -1,5 +1,4 @@
 /** Workspace sidebar: modules, history grouping, search, rename, pin, delete with confirmation, compact mode, account links. */
-vi.mock("@/lib/phase1Availability", () => ({ phase1Enabled: true }));
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@/test/dom";
