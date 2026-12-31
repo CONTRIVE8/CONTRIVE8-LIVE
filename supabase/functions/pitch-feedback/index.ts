@@ -1,6 +1,5 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.90.1";
-import { withTelemetry, gatewayFetch } from "../_shared/guard.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { withTelemetry, geminiFetch } from "../_shared/guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
@@ -21,19 +20,15 @@ When analyzing a pitch, evaluate:
 
 Be constructive but honest. Provide actionable feedback that will genuinely help improve the pitch.`;
 
-serve(withTelemetry({ feature: "pitch-feedback", kind: "ai" }, async (req, ctx) => {
+Deno.serve(withTelemetry({ feature: "pitch-feedback", kind: "ai" }, async (req, ctx) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
-    }
 
     const { pitchContent, targetAudience, fundingStage, startupId } = await req.json();
-    
+
     if (!pitchContent) {
       throw new Error("Pitch content is required");
     }
@@ -85,14 +80,13 @@ Provide feedback as a JSON object with this structure:
   "priorityActions": ["string"]
 }`;
 
-    const response = await gatewayFetch(ctx, {
+    const response = await geminiFetch(ctx, {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${LOVABLE_API_KEY}`,
+
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userPrompt }
@@ -101,9 +95,9 @@ Provide feedback as a JSON object with this structure:
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error("Lovable AI Gateway error:", response.status, errorText);
-      
+      await response.body?.cancel();
+      console.error("AI provider error:", response.status);
+
       if (response.status === 429) {
         return new Response(
           JSON.stringify({ error: "AI features are experiencing high demand. Please try again in a few moments." }),
@@ -121,7 +115,7 @@ Provide feedback as a JSON object with this structure:
 
     const data = await response.json();
     const textContent = data.choices?.[0]?.message?.content;
-    
+
     if (!textContent) {
       throw new Error("No response from AI");
     }
@@ -136,7 +130,7 @@ Provide feedback as a JSON object with this structure:
         throw new Error("No JSON found in response");
       }
     } catch (parseError) {
-      console.error("JSON parse error:", parseError);
+      console.error("JSON parse error:", parseError instanceof Error ? parseError.name : "unknown");
       feedback = { rawContent: textContent };
     }
 
@@ -157,7 +151,7 @@ Provide feedback as a JSON object with this structure:
       .single();
 
     if (saveError) {
-      console.error("Error saving feedback:", saveError);
+      console.error("Error saving feedback:", saveError instanceof Error ? saveError.name : "unknown");
     }
 
     return new Response(
@@ -165,9 +159,9 @@ Provide feedback as a JSON object with this structure:
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
-    console.error("Pitch Feedback error:", error);
+    console.error("Pitch Feedback error:", error instanceof Error ? error.name : "unknown");
     return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }),
+      JSON.stringify({ error: "Request failed. Please try again." }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }

@@ -8,7 +8,6 @@
 //   5. on any failure DELETES the object and records a "reject" in public.upload_audit,
 //   6. optionally sends the file to a malware scanner (MALWARE_SCAN_URL) - see docs/security/UPLOADS.md for the contract.
 // The service-role key lives only in this function's environment.
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { withCors, json } from "../_shared/cors.ts";
 import { DEFAULT_POLICIES, nameProblem, verifyObject, type UploadPolicy } from "../_shared/uploadVerify.ts";
@@ -16,7 +15,7 @@ import { captureEdgeError } from "../_shared/sentry.ts";
 
 const SCAN_LIMIT = 25 * 1024 * 1024;   // larger files are not sent to the scanner (recorded as scan_skipped)
 
-serve(withCors(async (req) => {
+Deno.serve(withCors(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   try {
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");

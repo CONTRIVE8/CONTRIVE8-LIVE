@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle, ArrowDown, Check, Copy, FileText, Loader2, RotateCcw, X, BrainCircuit } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { useAIProjectScope } from "@/hooks/useAIProjectScope";
 import { useAIChatStream, type StreamMessage } from "@/hooks/useAIChatStream";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUserMemory } from "@/hooks/useUserMemory";
@@ -52,20 +53,25 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
   const location = useLocation();
   const { toast } = useToast();
   const { user } = useAuth();
-  const { data: memory } = useUserMemory();
-  const { activeWorkspace } = useActiveWorkspace();
-  const { ctx } = useTaskContext();
-  const effectiveWorkspaceId = workspaceId ?? (embedded ? null : activeWorkspace?.id ?? null);
+  const general = moduleKey === "general";
+  const scope = useAIProjectScope(moduleKey, conversationId);
+  const { data: memory } = useUserMemory(!general);
+  const { activeWorkspace, workspaces } = useActiveWorkspace();
+  const effectiveWorkspaceId = general ? null : conversationId ? scope.conversation.data?.workspace_id ?? null : workspaceId ?? (embedded ? null : activeWorkspace?.id ?? null);
   const saveEvaluation = useSaveCiosEvaluation();
-  const latestEvaluation = useLatestCiosEvaluation(effectiveWorkspaceId);
-  const workspaceLabel = (workspaceContext as { idea_name?: string } | null)?.idea_name ?? activeWorkspace?.idea_name ?? null;
+  const { ctx } = useTaskContext(effectiveWorkspaceId, !general);
+  const currentWorkspace = workspaces.find((w) => w.id === effectiveWorkspaceId) ?? null;
+  const latestEvaluation = useLatestCiosEvaluation(effectiveWorkspaceId, currentWorkspace?.updated_at, !general);
+  const workspaceLabel = (workspaceContext as { idea_name?: string } | null)?.idea_name ?? currentWorkspace?.idea_name ?? null;
+  const savedChatChecking = !!conversationId && scope.conversation.isLoading;
+  const savedChatUnavailable = !!conversationId && !savedChatChecking && (scope.conversation.isError || !scope.conversation.data || scope.conversation.data.module_type !== moduleKey);
   const mod = getModule(moduleKey);
   const ModIcon = mod.icon;
 
   const [localConvId, setLocalConvId] = useState<string | null>(null);
   const convId = conversationId ?? localConvId;
   const { create, update } = useAIConversations(moduleKey);
-  const { data: stored = [], isLoading: loadingMessages } = useConversationMessages(convId);
+  const { data: stored = [], isLoading: loadingMessages, isError: messageError, refetch: refetchMessages } = useConversationMessages(convId);
   const { data: tasks = [] } = useConversationTasks(convId);
   const { create: createTask, patch: patchTask } = useAITaskMutations();
   const saveMessage = useSaveMessage();
@@ -79,6 +85,8 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
   const [failedSend, setFailedSend] = useState<{ text: string } | null>(null);
   const [handoff, setHandoff] = useState<{ module: AIModuleKey; type: TaskType; text: string } | null>(null);
   const [overrides, setOverrides] = useState<Record<string, AnswerMap>>({});
+  const [sending, setSending] = useState(false);
+  const sendLock = useRef(false);
   const [running, setRunning] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<Record<string, string>>({});
   const [explainFailed, setExplainFailed] = useState<string | null>(null);
@@ -112,7 +120,7 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
 
   const ensureConversation = async (firstText: string): Promise<{ id: string; created: boolean }> => {
     if (convId) return { id: convId, created: false };
-    const c = await create.mutateAsync({ moduleType: moduleKey, title: firstText.slice(0, 60), workspaceId: effectiveWorkspaceId });
+    const c = await create.mutateAsync({ moduleType: moduleKey, title: firstText.slice(0, 60), workspaceId: effectiveWorkspaceId, ...(general && scope.project ? { projectId: scope.project.id } : {}) });
     setLocalConvId(c.id);
     return { id: c.id, created: true };
   };
@@ -123,12 +131,16 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
     setStreaming(""); stick.current = true;
     let acc = "";
     const text = await stream({
-      moduleType: moduleKey, history: messages, workspaceContext: pilotTask ? null : workspaceContext, workspaceId: pilotTask ? pilotTask.workspace_id : effectiveWorkspaceId, userId: user?.id ?? null, conversationId: id, taskContext: taskContext ?? null,
+      moduleType: moduleKey, history: messages, workspaceContext: general || pilotTask ? null : workspaceContext, workspaceId: pilotTask ? pilotTask.workspace_id : effectiveWorkspaceId, userId: user?.id ?? null, conversationId: id, taskContext: taskContext ?? null,
       onDelta: (chunk) => { acc += chunk; setStreaming(acc); },
     });
-    if (text) await saveMessage({ conversationId: id, role: "assistant", content: text });
-    setStreaming(null);
-    return text;
+    try {
+      if (text) await saveMessage({ conversationId: id, role: "assistant", content: text });
+      return text;
+    } catch {
+      toast({ title: "Couldn't save the reply", description: "Retry to keep your conversation history complete.", variant: "destructive" });
+      return "";
+    } finally { setStreaming(null); }
   };
 
   const addFiles = async (files: File[]) => {
@@ -147,12 +159,13 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
     setFailedSend(null);
     let created = false; let id: string;
     try { ({ id, created } = await ensureConversation(titleText)); } catch { toast({ title: "Couldn't start chat", variant: "destructive" }); setInput(text); return; }
+    try { await saveMessage({ conversationId: id, role: "user", content }); }
+    catch { toast({ title: "Couldn't save your message", description: "Your draft is still here. Try again.", variant: "destructive" }); return; }
     setInput(""); setAttachments([]);
-    await saveMessage({ conversationId: id, role: "user", content });
     const reply = await streamReply(id, [...history(), { role: "user", content }]);
     if (!reply) { setFailedSend({ text }); }
     else if (stored.length === 0) update.mutate({ id, patch: { title: titleText.slice(0, 60) } });
-    finishNavigation(created, id);
+    if (reply) finishNavigation(created || !conversationId, id);
   };
 
   // ---- guided tasks ----
@@ -160,7 +173,8 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
     let created = false; let id: string;
     try { ({ id, created } = await ensureConversation(text)); } catch { toast({ title: "Couldn't start chat", variant: "destructive" }); setInput(text); return; }
     setInput(""); stick.current = true;
-    await saveMessage({ conversationId: id, role: "user", content: text });
+    try { await saveMessage({ conversationId: id, role: "user", content: text }); }
+    catch { setInput(text); toast({ title: "Couldn't save your message", variant: "destructive" }); return; }
     let task: AITask;
     try { task = await createTask.mutateAsync({ conversationId: id, workspaceId: effectiveWorkspaceId, moduleType: moduleKey, taskType: type, request: text }); }
     catch { toast({ title: "Couldn't start the guided steps", description: "Your message was kept.", variant: "destructive" }); finishNavigation(created, id); return; }
@@ -220,15 +234,18 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
   const handleSend = async (override?: string, opts?: { skipHandoff?: boolean }) => {
     const text = (override ?? input).trim();
     const atts = override === undefined ? attachments : [];
-    if ((!text && atts.length === 0) || isStreaming || running || reading.length > 0) return;
-    if (atts.length > 0) { await sendChat(text, atts); return; } // a file goes straight to the chat: the model reads it, no guided task
-    const type = routeIntent(moduleKey, text);
-    if (type && !embedded) { await startTask(text, type); return; }
-    if (!opts?.skipHandoff && !embedded) {
-      const h = suggestHandoff(moduleKey, text);
-      if (h) { setHandoff({ module: h.module as AIModuleKey, type: h.type, text }); return; }
-    }
-    await sendChat(text);
+    if ((!text && atts.length === 0) || sendLock.current || isStreaming || running || reading.length > 0 || scope.checking || scope.unavailable || savedChatChecking || savedChatUnavailable || loadingMessages || messageError || !user) return;
+    sendLock.current = true; setSending(true);
+    try {
+      if (atts.length > 0 || general) { await sendChat(text, atts); return; }
+      const type = routeIntent(moduleKey, text);
+      if (type && !embedded) { await startTask(text, type); return; }
+      if (!opts?.skipHandoff && !embedded) {
+        const h = suggestHandoff(moduleKey, text);
+        if (h) { setHandoff({ module: h.module as AIModuleKey, type: h.type, text }); return; }
+      }
+      await sendChat(text);
+    } finally { sendLock.current = false; setSending(false); }
   };
 
   // a request carried over from another screen (a suggestion chip or a module hand-off) starts once
@@ -249,17 +266,25 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
 
   const copyMsg = async (id: string, content: string) => { await navigator.clipboard.writeText(content); setCopied(id); setTimeout(() => setCopied(null), 1500); };
   const fileProps = embedded ? {} : { attachments, reading, onFiles: (f: File[]) => void addFiles(f), onRemoveAttachment: (id: string) => setAttachments((a) => a.filter((x) => x.id !== id)) };
-  const retryLast = () => { if (failedSend) { const t = failedSend.text; void (async () => { setFailedSend(null); const id = convId; if (!id) return; const reply = await streamReply(id, history()); if (!reply) setFailedSend({ text: t }); })(); } };
+  const retryLast = () => { if (failedSend) { const t = failedSend.text; void (async () => { setFailedSend(null); const id = convId; if (!id) return; const reply = await streamReply(id, history()); if (!reply) setFailedSend({ text: t }); else if (!conversationId) finishNavigation(true, id); })(); } };
 
   const hasWorkspace = !!effectiveWorkspaceId;
-  const memoryActive = !!(memory?.memory_summary || memory?.startup_name || memory?.startup_stage);
+  const memoryActive = !general && !!(memory?.memory_summary || memory?.startup_name || memory?.startup_stage);
   const chips = useMemo(() => {
+    if (moduleKey === "general") return { actions: [], prompts: mod.suggestions };
     const group = workspaceModuleOf(moduleKey).id;
     const own = moduleKey === "mentor" ? QUICK_ACTIONS : QUICK_ACTIONS.filter((q) => workspaceModuleOf(q.module).id === group);
     return { actions: own, prompts: mod.suggestions.slice(0, 3) };
   }, [moduleKey, mod.suggestions]);
 
   const handoffModule = handoff ? getModule(handoff.module) : null;
+
+  if (messageError) return <div className="flex h-full items-center justify-center p-6 text-center"><div><p role="alert">Conversation history could not be loaded.</p><Button className="mt-3" variant="outline" onClick={() => void refetchMessages()}>Retry loading</Button></div></div>;
+  if (savedChatChecking || savedChatUnavailable || general && (scope.checking || scope.unavailable)) return (
+    <div className="flex h-full items-center justify-center p-6 text-center">
+      {scope.checking || savedChatChecking ? <p role="status">Loading conversation…</p> : <div><p role="alert">This conversation or project is unavailable.</p><Button variant="outline" className="mt-3" onClick={() => navigate("/dashboard/ai")}>Start a general chat</Button></div>}
+    </div>
+  );
 
   return (
     <div className="flex flex-col h-full min-h-0 min-w-0">
@@ -269,18 +294,18 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
 
           {empty && (
             <div className="text-center">
-              {moduleKey === "mentor"
-                ? <Contrive8Logo variant="full" width="clamp(180px, 40vw, 260px)" glow="medium" animated className="mb-4" label="CONTRIVER AI by CONTRIVE8" />
+              {(moduleKey === "mentor" || general)
+                ? <Contrive8Logo variant="full" width={general ? "clamp(140px, 33vw, 210px)" : "clamp(180px, 40vw, 260px)"} glow={general ? "none" : "medium"} animated={!general} className="mb-4" label="CONTRIVER AI by CONTRIVE8" />
                 : <div className="mx-auto mb-4 h-10 w-10 rounded-md bg-primary/10 text-primary flex items-center justify-center"><ModIcon className="h-5 w-5" aria-hidden /></div>}
-              <h1 className="text-[28px] sm:text-[32px] leading-tight font-semibold tracking-tight">{moduleKey === "mentor" ? "How can CONTRIVER AI help you build today?" : mod.title}</h1>
-              <p className="mt-2 text-muted-foreground max-w-xl mx-auto text-[15px]">{moduleKey === "mentor" ? "Your AI Co-Founder for startup discovery, validation, strategy and growth." : mod.description}</p>
-              <div className="mt-6 text-left"><Composer value={input} onChange={setInput} onSend={() => handleSend()} busy={isStreaming || !!running} placeholder={mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps} /></div>
-              <div className="mt-5 flex flex-wrap justify-center gap-2" aria-label="Suggested actions">
+              <h1 className="text-[28px] sm:text-[32px] leading-tight font-semibold tracking-tight">{general ? scope.project ? scope.project.name : "What would you like to build, learn or solve today?" : moduleKey === "mentor" ? "How can CONTRIVER AI help you build today?" : mod.title}</h1>
+              <p className="mt-2 text-muted-foreground max-w-xl mx-auto text-[15px]">{general && scope.project ? "Start a private conversation in this project." : moduleKey === "mentor" ? "Your AI Co-Founder for startup discovery, validation, strategy and growth." : mod.description}</p>
+              <div className="mt-6 text-left"><Composer workspace={general} value={input} onChange={setInput} onSend={() => handleSend()} busy={sending || isStreaming || !!running} placeholder={mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps} /></div>
+              {chips.actions.length > 0 && <div className="mt-5 flex flex-wrap justify-center gap-2" aria-label="Suggested actions">
                 {chips.actions.map((q) => <button key={q.label} type="button" onClick={() => openChip(q)} className="rounded-full border bg-card px-3.5 py-1.5 text-sm hover:bg-accent/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{q.label}</button>)}
-              </div>
+              </div>}
               {chips.prompts.length > 0 && (
-                <div className="mt-3 flex flex-wrap justify-center gap-2">
-                  {chips.prompts.map((p) => <button key={p} type="button" onClick={() => void handleSend(p)} className="rounded-full px-3 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{p}</button>)}
+                <div className={cn("mt-3 gap-2", general ? "grid grid-cols-1 sm:grid-cols-2" : "flex flex-wrap justify-center")}>
+                  {chips.prompts.map((p) => <button key={p} type="button" onClick={() => general ? setInput(p) : void handleSend(p)} className={cn("text-muted-foreground hover:text-foreground hover:bg-accent/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", general ? "rounded-lg border px-3 py-3 text-left text-sm" : "rounded-full px-3 py-1 text-xs")}>{p}</button>)}
                 </div>
               )}
               {moduleKey==="market"&&<div className="mt-5 space-y-2"><h3 className="font-medium">CIOS 2.0 · Pilot</h3><div className="flex flex-wrap justify-center gap-2">{pilotModes.map((mode,i)=><button type="button" className="rounded-xl border p-3 text-sm hover:bg-accent" key={mode} onClick={()=>void startTask(pilotRequest(mode),"cios_evaluation")}>{mode}<span className="block text-xs text-muted-foreground">About {["2–3","8–12","20–30"][i]} min</span></button>)}</div></div>}
@@ -344,12 +369,12 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
                 <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Dismiss" onClick={() => setHandoff(null)}><X className="h-3.5 w-3.5" /></Button>
               </div>
             )}
-            <Composer value={input} onChange={setInput} onSend={() => handleSend()} busy={isStreaming || !!running} placeholder={activeTask ? "Answer above, or ask something else…" : mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps}>
+            <Composer workspace={general} value={input} onChange={setInput} onSend={() => handleSend()} busy={sending || isStreaming || !!running} disabled={loadingMessages} placeholder={activeTask ? "Answer above, or ask something else…" : mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps}>
               <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-muted-foreground"><ModIcon className="h-3 w-3" aria-hidden />{mod.title}</span>
-                <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5", hasWorkspace ? "border-success/30 bg-success/10 text-success " : "text-muted-foreground")}>{hasWorkspace ? `Startup: ${workspaceLabel ?? "active"}` : "General mode"}</span>
+                <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5", hasWorkspace ? "border-success/30 bg-success/10 text-success " : "text-muted-foreground")}>{general && scope.project ? `Project: ${scope.project.name}` : hasWorkspace ? `Startup: ${workspaceLabel ?? "active"}` : "General mode"}</span>
                 {memoryActive && <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-primary" title={memory?.memory_summary ?? undefined}>Memory on</span>}
-                {ctx.ciosSummary && <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-muted-foreground">Using your latest CIOS result</span>}
+                {!general && ctx.ciosSummary && <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-muted-foreground">Using your latest CIOS result</span>}
                 <AiQuotaNotice feature="ai-chat" />
               </div>
             </Composer>

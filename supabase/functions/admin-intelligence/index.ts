@@ -1,10 +1,9 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminMfaOk } from "../_shared/auth.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/cors.ts";
-import { withTelemetry, gatewayFetch } from "../_shared/guard.ts";
+import { withTelemetry, geminiFetch } from "../_shared/guard.ts";
 
-serve(withTelemetry({ feature: "admin-intelligence", kind: "ai" }, async (req, ctx) => {
+Deno.serve(withTelemetry({ feature: "admin-intelligence", kind: "ai" }, async (req, ctx) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const admin = createClient(
@@ -56,16 +55,14 @@ serve(withTelemetry({ feature: "admin-intelligence", kind: "ai" }, async (req, c
     };
 
     // Ask Gemini for natural-language insights
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     let insights: { title: string; body: string; severity: string }[] = [];
-    if (LOVABLE_API_KEY) {
+    {
       const prompt = `You are the CONTRIVERS platform analyst. Given these metrics, generate 4 short, actionable insights for the admin. Return STRICT JSON array of {title, body, severity} where severity is one of info|warn|success|danger.
 METRICS: ${JSON.stringify(metrics)}`;
-      const r = await gatewayFetch(ctx, {
+      const r = await geminiFetch(ctx, {
         method: "POST",
-        headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "google/gemini-3-flash-preview",
           messages: [{ role: "user", content: prompt }],
         }),
       });

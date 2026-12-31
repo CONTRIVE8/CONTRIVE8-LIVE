@@ -1,7 +1,6 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.90.1";
+import { createClient } from "npm:@supabase/supabase-js@2";
 import { guardModule } from "../_shared/aiConfig.ts";
-import { withTelemetry, gatewayFetch } from "../_shared/guard.ts";
+import { withTelemetry, geminiFetch } from "../_shared/guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
@@ -16,19 +15,15 @@ Given an idea description, target market, and budget constraints, generate a det
 
 Format your response as a structured JSON object. Be specific, actionable, and realistic.`;
 
-serve(withTelemetry({ feature: "strategy-builder", kind: "ai" }, async (req, ctx) => {
+Deno.serve(withTelemetry({ feature: "strategy-builder", kind: "ai" }, async (req, ctx) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
-    }
 
     const { ideaDescription, targetMarket, budgetConstraints, ideaId } = await req.json();
-    
+
     if (!ideaDescription) {
       throw new Error("Idea description is required");
     }
@@ -113,14 +108,13 @@ Provide the strategy as a JSON object with this structure:
   }
 }`;
 
-    const response = await gatewayFetch(ctx, {
+    const response = await geminiFetch(ctx, {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${LOVABLE_API_KEY}`,
+
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userPrompt }
@@ -129,9 +123,9 @@ Provide the strategy as a JSON object with this structure:
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error("Lovable AI Gateway error:", response.status, errorText);
-      
+      await response.body?.cancel();
+      console.error("AI provider error:", response.status);
+
       if (response.status === 429) {
         return new Response(
           JSON.stringify({ error: "AI features are experiencing high demand. Please try again in a few moments." }),
@@ -149,7 +143,7 @@ Provide the strategy as a JSON object with this structure:
 
     const data = await response.json();
     const textContent = data.choices?.[0]?.message?.content;
-    
+
     if (!textContent) {
       throw new Error("No response from AI");
     }
@@ -163,7 +157,7 @@ Provide the strategy as a JSON object with this structure:
         throw new Error("No JSON found in response");
       }
     } catch (parseError) {
-      console.error("JSON parse error:", parseError);
+      console.error("JSON parse error:", parseError instanceof Error ? parseError.name : "unknown");
       strategy = { rawContent: textContent };
     }
 
@@ -182,7 +176,7 @@ Provide the strategy as a JSON object with this structure:
       .single();
 
     if (saveError) {
-      console.error("Error saving strategy:", saveError);
+      console.error("Error saving strategy:", saveError instanceof Error ? saveError.name : "unknown");
     }
 
     return new Response(
@@ -190,9 +184,9 @@ Provide the strategy as a JSON object with this structure:
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
-    console.error("Strategy Builder error:", error);
+    console.error("Strategy Builder error:", error instanceof Error ? error.name : "unknown");
     return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }),
+      JSON.stringify({ error: "Request failed. Please try again." }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }

@@ -1,5 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.90.1";
-import { withTelemetry, gatewayFetch } from "../_shared/guard.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { withTelemetry, geminiFetch } from "../_shared/guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
@@ -11,7 +11,6 @@ Deno.serve(withTelemetry({ feature: "idea-evolution", kind: "ai" }, async (req, 
     const { workspace_id } = await req.json();
     if (!workspace_id) throw new Error("Missing workspace_id");
 
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_ANON_KEY")!,
@@ -27,16 +26,15 @@ Deno.serve(withTelemetry({ feature: "idea-evolution", kind: "ai" }, async (req, 
 
     const list = versions || [];
     let comparison: unknown = null;
-    if (list.length >= 2 && LOVABLE_API_KEY) {
+    if (list.length >= 2) {
       const prev = list[list.length - 2];
       const cur = list[list.length - 1];
       const prompt = `Previous idea (v${prev.version}, score ${prev.score}):\n${JSON.stringify(prev.idea_snapshot)}\n\nCurrent idea (v${cur.version}, score ${cur.score}):\n${JSON.stringify(cur.idea_snapshot)}\n\nList what improved and what weaknesses remain.`;
       try {
-        const r = await gatewayFetch(ctx, {
+        const r = await geminiFetch(ctx, {
           method: "POST",
-          headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: "google/gemini-3-flash-preview",
             messages: [
               { role: "system", content: "Compare idea versions concisely." },
               { role: "user", content: prompt },

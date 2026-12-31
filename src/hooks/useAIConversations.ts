@@ -9,6 +9,7 @@ export interface AIConversation {
   id: string;
   user_id: string;
   workspace_id: string | null;
+  project_id: string | null;
   module_type: AIModuleKey;
   title: string;
   is_pinned: boolean;
@@ -28,12 +29,12 @@ export interface ConversationMessage {
   created_at: string;
 }
 
-export function useAIConversations(moduleType?: AIModuleKey, search?: string) {
+export function useAIConversations(moduleType?: AIModuleKey, search?: string, projectId?: string) {
   const { user } = useAuth();
   const qc = useQueryClient();
 
   const list = useQuery({
-    queryKey: ["ai-conversations", user?.id, moduleType ?? "all", search ?? ""],
+    queryKey: ["ai-conversations", user?.id, moduleType ?? "all", search ?? "", projectId ?? "all-projects"],
     queryFn: async (): Promise<AIConversation[]> => {
       if (!user) return [];
       let q = supabase
@@ -44,6 +45,7 @@ export function useAIConversations(moduleType?: AIModuleKey, search?: string) {
         .order("updated_at", { ascending: false })
         .limit(200);
       if (moduleType) q = q.eq("module_type", moduleType);
+      if (projectId) q = q.eq("project_id", projectId);
       if (search && search.trim()) q = q.ilike("title", `%${search.trim()}%`);
       const { data, error } = await q;
       if (error) throw error;
@@ -57,6 +59,7 @@ export function useAIConversations(moduleType?: AIModuleKey, search?: string) {
       moduleType: AIModuleKey;
       title?: string;
       workspaceId?: string | null;
+      projectId?: string | null;
     }): Promise<AIConversation> => {
       if (!user) throw new Error("Not authenticated");
       const { data, error } = await supabase
@@ -66,6 +69,7 @@ export function useAIConversations(moduleType?: AIModuleKey, search?: string) {
           module_type: input.moduleType,
           title: input.title ?? "New chat",
           workspace_id: input.workspaceId ?? null,
+          ...(input.projectId ? { project_id: input.projectId } : {}),
         })
         .select()
         .single();
@@ -77,10 +81,11 @@ export function useAIConversations(moduleType?: AIModuleKey, search?: string) {
 
   const update = useMutation({
     mutationFn: async (input: { id: string; patch: Partial<AIConversation> }) => {
+      if (!user) throw new Error("Not signed in");
       const { error } = await supabase
         .from("ai_conversations")
         .update(input.patch as never)
-        .eq("id", input.id);
+        .eq("id", input.id).eq("user_id", user.id).select("id").single();
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["ai-conversations"] }),
@@ -88,7 +93,8 @@ export function useAIConversations(moduleType?: AIModuleKey, search?: string) {
 
   const remove = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("ai_conversations").delete().eq("id", id);
+      if (!user) throw new Error("Not signed in");
+      const { error } = await supabase.from("ai_conversations").delete().eq("id", id).eq("user_id", user.id).select("id").single();
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["ai-conversations"] }),
@@ -97,9 +103,25 @@ export function useAIConversations(moduleType?: AIModuleKey, search?: string) {
   return { list, create, update, remove };
 }
 
-export function useConversationMessages(conversationId: string | null) {
+/** Reopen only the caller's saved conversation; a URL cannot pick another user's project. */
+export function useAIConversation(conversationId: string | null) {
+  const { user } = useAuth();
   return useQuery({
-    queryKey: ["conversation-messages", conversationId],
+    queryKey: ["ai-conversations", user?.id, "detail", conversationId],
+    enabled: !!user && !!conversationId,
+    queryFn: async (): Promise<AIConversation> => {
+      if (!user || !conversationId) throw new Error("Conversation unavailable");
+      const { data, error } = await supabase.from("ai_conversations").select("*").eq("id", conversationId).eq("user_id", user.id).single();
+      if (error) throw error;
+      return data as AIConversation;
+    },
+  });
+}
+
+export function useConversationMessages(conversationId: string | null) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ["conversation-messages", user?.id, conversationId],
     queryFn: async (): Promise<ConversationMessage[]> => {
       if (!conversationId) return [];
       const { data, error } = await supabase
@@ -110,12 +132,13 @@ export function useConversationMessages(conversationId: string | null) {
       if (error) throw error;
       return (data ?? []) as ConversationMessage[];
     },
-    enabled: !!conversationId,
+    enabled: !!user && !!conversationId,
   });
 }
 
 export function useSaveMessage() {
   const qc = useQueryClient();
+  const { user } = useAuth();
   return useCallback(
     async (input: {
       conversationId: string;
@@ -127,13 +150,13 @@ export function useSaveMessage() {
         role: input.role,
         content: input.content,
       });
-      if (error) devError("Failed to save message", error);
+      if (error) { devError("Failed to save message", error); throw error; }
       await supabase
         .from("ai_conversations")
         .update({ updated_at: new Date().toISOString() } as never)
         .eq("id", input.conversationId);
-      await qc.invalidateQueries({ queryKey: ["conversation-messages", input.conversationId] });
+      await qc.invalidateQueries({ queryKey: ["conversation-messages", user?.id, input.conversationId] });
     },
-    [qc],
+    [qc, user?.id],
   );
 }

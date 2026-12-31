@@ -1,12 +1,11 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { requireUser } from "../_shared/auth.ts";
-import { withTelemetry, gatewayFetch } from "../_shared/guard.ts";
+import { withTelemetry, geminiFetch } from "../_shared/guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-serve(withTelemetry({ feature: "pitch-deck-generator", kind: "ai" }, async (req, ctx) => {
+Deno.serve(withTelemetry({ feature: "pitch-deck-generator", kind: "ai" }, async (req, ctx) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
     try {
@@ -16,8 +15,6 @@ serve(withTelemetry({ feature: "pitch-deck-generator", kind: "ai" }, async (req,
 
     const { ideaName, oneLiner, domain, stage, details, validationScore, sourceText, style, mode } = await req.json();
 
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
 
     const investorSlides = mode === "investor" ? `
     Also include these additional slides:
@@ -26,7 +23,7 @@ serve(withTelemetry({ feature: "pitch-deck-generator", kind: "ai" }, async (req,
     ` : "";
 
     const systemPrompt = `You are an expert pitch deck creator. Generate a professional pitch deck with structured slides.
-    
+
 Each slide must have: "slide_type", "title", "content" (main text/bullet points as string), "notes" (speaker notes).
 
 Generate these slides in order:
@@ -55,14 +52,13 @@ ${details ? `Details: ${JSON.stringify(details)}` : ""}
 ${validationScore ? `Validation Score: ${validationScore}/100` : ""}
 ${sourceText ? `Additional Context: ${sourceText}` : ""}`;
 
-    const response = await gatewayFetch(ctx, {
+    const response = await geminiFetch(ctx, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
+
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -111,14 +107,14 @@ ${sourceText ? `Additional Context: ${sourceText}` : ""}`;
           status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      const t = await response.text();
-      console.error("AI error:", status, t);
+      await response.body?.cancel();
+      console.error("AI error:", status);
       throw new Error("AI generation failed");
     }
 
     const data = await response.json();
     const toolCall = data.choices?.[0]?.message?.tool_calls?.[0];
-    
+
     let slides;
     if (toolCall?.function?.arguments) {
       const parsed = JSON.parse(toolCall.function.arguments);
@@ -131,8 +127,8 @@ ${sourceText ? `Additional Context: ${sourceText}` : ""}`;
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
-    console.error("pitch-deck-generator error:", e);
-    return new Response(JSON.stringify({ error: e.message }), {
+    console.error("pitch-deck-generator error:", e instanceof Error ? e.name : "unknown");
+    return new Response(JSON.stringify({ error: "Unable to generate a deck. Please try again." }), {
       status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

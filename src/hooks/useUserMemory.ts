@@ -19,11 +19,11 @@ export interface UserAIMemory {
   preferred_ai_style: string | null;
 }
 
-export function useUserMemory() {
+export function useUserMemory(enabled = true) {
   const { user } = useAuth();
   return useQuery({
     queryKey: ["user-ai-memory", user?.id],
-    enabled: !!user,
+    enabled: !!user && enabled,
     queryFn: async (): Promise<UserAIMemory | null> => {
       if (!user) return null;
       const { data, error } = await supabase

@@ -205,7 +205,7 @@ export const AI_TOOL = {
   },
 } as const;
 
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) =>
+export type FetchLike = (init: { method: string; body: string; signal: AbortSignal }) =>
   Promise<{ ok: boolean; status: number; json(): Promise<{ choices?: { message?: { tool_calls?: { function?: { arguments?: string } }[] } }[] }>; text(): Promise<string> }>;
 
 /**
@@ -214,19 +214,16 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
  */
 export async function classifyWithAI(
   l: { title: string; description?: string; organizer?: string; tags?: string[] },
-  apiKey: string,
   fetchImpl: FetchLike,
   timeoutMs = 12000,
 ): Promise<AiResult> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const resp = await fetchImpl("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const resp = await fetchImpl({
       method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       signal: ctl.signal,
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
         messages: [
           { role: "system", content: "You classify hackathon listings for a student discovery platform. Use only the provided text; if unsure leave a field out." },
           { role: "user", content: `Title: ${l.title}\nOrganizer: ${l.organizer || ""}\nTags: ${(l.tags || []).join(", ")}\nDescription: ${(l.description || "").slice(0, 1500)}` },

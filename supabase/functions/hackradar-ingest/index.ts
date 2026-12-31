@@ -1,3 +1,5 @@
+import { beginRequest, finishRequest, geminiFetch } from "../_shared/guard.ts";
+import { geminiReady } from "../_shared/gemini.ts";
 import { withCors } from "../_shared/cors.ts";
 import { adminMfaOk } from "../_shared/auth.ts";
 // HackRadar pluggable ingestion.
@@ -477,10 +479,9 @@ async function runSource(
       (data || []).forEach((r) => known.set(r.external_id, { id: r.id, ai_meta: r.ai_meta }));
     }
 
-    const aiKey = Deno.env.get("LOVABLE_API_KEY");
-    let aiSpendOk: boolean | undefined;   // AI spending gate (an admin cap or emergency shutdown makes this run keyword-only)
+    const actor = meta.trigger === "admin" && geminiReady() ? meta.triggeredBy : null;
     let aiBudget = AI_PER_RUN_LIMIT;
-    if (!aiKey) notes.push("LOVABLE_API_KEY not set: keyword classification only");
+    if (!actor) notes.push("AI disabled for this run: keyword classification only");
 
     for (const l0 of rawListings) {
       // complete relative links with the source's own host (Unstop returns "hackathons/<slug>"); unusable ones become null
@@ -507,10 +508,19 @@ async function runSource(
       if (needsAi(l0)) {
         if (prior?.ai_meta?.input_hash === inputHash && prior.ai_meta.result) {
           ai = prior.ai_meta.result as AiResult;            // unchanged listing: reuse the earlier answer
-        } else if (aiKey && aiBudget > 0 && !aiPaused && (aiSpendOk ??= await aiSpendOpen(admin))) {
+        } else if (actor && aiBudget > 0 && !aiPaused) {
           aiBudget--;
           try {
-            ai = await classifyWithAI({ title: l0.title, description: l0.description, organizer: l0.organizer, tags: l0.tags }, aiKey, fetch);
+            const request = await beginRequest(admin, { feature: "hackradar-ingest", userId: actor });
+            if (!request.ok) {
+              aiPaused = true;
+              throw new Error("AI unavailable");
+            }
+            try {
+              ai = await classifyWithAI({ title: l0.title, description: l0.description, organizer: l0.organizer, tags: l0.tags }, init => geminiFetch(request.ctx, init));
+            } finally {
+              await finishRequest(request.ctx, ai ? "succeeded" : "failed", ai ? null : "classification_failed");
+            }
             aiDone++;
           } catch (e) {
             aiFailed++;                                      // never fatal: the keyword rules below still run
@@ -623,18 +633,6 @@ async function runSource(
     }).eq("slug", slug);
     return { slug, run_id: run!.id, ok: false, error: message, duration_ms: Date.now() - started };
   }
-}
-
-/** Is AI spending open right now? Same gate every AI request passes (migration 20261123100000). Closed => keyword classification only. */
-async function aiSpendOpen(admin: SupabaseClient): Promise<boolean> {
-  const id = crypto.randomUUID();
-  try {
-    const { data, error } = await admin.rpc("ai_spend_begin", { _request_id: id, _provider: "lovable-gateway" });
-    if (error) return error.code === "42883" || error.code === "PGRST202";     // not installed yet = open
-    if (!data?.allowed) return false;
-    await admin.rpc("ai_spend_release", { _request_id: id });
-    return true;
-  } catch { return false; }
 }
 
 Deno.serve(withCors(async (req) => {

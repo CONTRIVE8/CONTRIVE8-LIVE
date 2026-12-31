@@ -9,12 +9,14 @@ vi.mock("@/components/ai-hub/AIChat", () => ({ AIChat: ({ moduleKey }: any) => <
 import ContriversAI from "./ContriversAI";
 
 const at = (path: string) => render(<MemoryRouter initialEntries={[path]}><Routes>
-  <Route path="/dashboard/ai/:moduleKey" element={<ContriversAI />} /><Route path="/dashboard/ai/:moduleKey/:conversationId" element={<ContriversAI />} />
+  <Route path="/dashboard/ai" element={<ContriversAI />} /><Route path="/dashboard/ai/:moduleKey" element={<ContriversAI />} /><Route path="/dashboard/ai/:moduleKey/:conversationId" element={<ContriversAI />} />
   <Route path="/dashboard/pitch-evaluation" element={<div data-testid="pitch-page" />} /></Routes></MemoryRouter>);
 afterEach(cleanup);
 
 describe("ContriversAI routing", () => {
   it("/dashboard/ai/pitch_feedback goes to the benchmark Pitch Studio", () => { at("/dashboard/ai/pitch_feedback"); expect(screen.getByTestId("pitch-page")).toBeTruthy(); expect(screen.queryByTestId("chat")).toBeNull(); });
   it("a saved old pitch chat still opens", () => { at("/dashboard/ai/pitch_feedback/abc"); expect(screen.getByTestId("chat").textContent).toBe("pitch_feedback"); });
+  it("opens a general conversation without requiring a startup module", () => { at("/dashboard/ai"); expect(screen.getByTestId("chat").textContent).toBe("general"); });
+  it("opens a saved general conversation", () => { at("/dashboard/ai/general/abc"); expect(screen.getByTestId("chat").textContent).toBe("general"); });
   it("other modules are unaffected", () => { at("/dashboard/ai/strategy"); expect(screen.getByTestId("chat").textContent).toBe("strategy"); });
 });

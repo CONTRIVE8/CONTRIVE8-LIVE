@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { HelpCircle, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search as SearchIcon, Settings, Share2, Star, Trash2, X, ChevronDown } from "lucide-react";
+import { FolderInput, HelpCircle, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search as SearchIcon, Settings, Share2, Star, Trash2, X, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -13,6 +13,9 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useAIConversations, type AIConversation } from "@/hooks/useAIConversations";
 import { AI_MODULES, WORKSPACE_MODULES, getModule, groupByDate, workspaceModuleOf } from "@/lib/aiModules";
 import { cn } from "@/lib/utils";
+import { useAIProjectScope } from "@/hooks/useAIProjectScope";
+import { canMoveToProject, conversationPath, draftChatPath } from "@/lib/aiProjects";
+import { AIProjectsSection } from "./AIProjectsSection";
 import { WorkspaceContextPicker } from "./WorkspaceContextPicker";
 
 const MODULES_KEY = "contrivers.ai.modulesBar";
@@ -25,13 +28,17 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
   const { toast } = useToast();
   const { profile } = useAuth();
   const [search, setSearch] = useState("");
-  const { list, update, remove } = useAIConversations(undefined, search);
+  const scope = useAIProjectScope(moduleKey, conversationId);
+  const { list, update, remove } = useAIConversations(undefined, search, scope.project?.id);
+  const [moving, setMoving] = useState<AIConversation | null>(null);
+  const general = moduleKey === "general";
+  const freshPath = general ? draftChatPath(scope.project?.id) : `/dashboard/ai/${moduleKey}`;
   const [renaming, setRenaming] = useState<AIConversation | null>(null);
   const [title, setTitle] = useState("");
   const [deleting, setDeleting] = useState<AIConversation | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const active = workspaceModuleOf(moduleKey);
-  const groups = useMemo(() => groupByDate(list.data ?? []), [list.data]);
+  const groups = useMemo(() => groupByDate((list.data ?? []).filter((c) => !scope.project || c.project_id === scope.project.id)), [list.data, scope.project]);
   const go = (to: string) => { navigate(to); onNavigate?.(); };
 
   const doRename = async () => {
@@ -42,9 +49,17 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
   };
   const doDelete = async () => {
     if (!deleting) return;
-    try { await remove.mutateAsync(deleting.id); if (conversationId === deleting.id) go(`/dashboard/ai/${moduleKey}`); toast({ title: "Chat deleted" }); }
+    try { await remove.mutateAsync(deleting.id); if (conversationId === deleting.id) go(freshPath); toast({ title: "Chat deleted" }); }
     catch { toast({ title: "Couldn't delete the chat", variant: "destructive" }); }
     setDeleting(null);
+  };
+  const doMove = async (projectId: string | null) => {
+    if (!moving || !canMoveToProject(moving)) return;
+    try {
+      await update.mutateAsync({ id: moving.id, patch: { project_id: projectId } });
+      setMoving(null);
+      toast({ title: projectId ? "Chat moved to project" : "Chat moved to general history" });
+    } catch { toast({ title: "Couldn't move chat", variant: "destructive" }); }
   };
   const doShare = async (c: AIConversation) => {
     try {
@@ -55,11 +70,11 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
     } catch { toast({ title: "Couldn't create a share link", variant: "destructive" }); }
   };
 
-  const [modulesOpen, setModulesOpen] = useState<boolean>(() => { try { return localStorage.getItem(MODULES_KEY) !== "closed"; } catch { return true; } });
+  const [modulesOpen, setModulesOpen] = useState<boolean>(() => { try { const v = localStorage.getItem(MODULES_KEY); return v ? v !== "closed" : !general; } catch { return !general; } });
   useEffect(() => { try { localStorage.setItem(MODULES_KEY, modulesOpen ? "open" : "closed"); } catch { /* storage unavailable */ } }, [modulesOpen]);
 
   const ModuleLink = ({ id }: { id: string }) => {
-    const wm = WORKSPACE_MODULES.find((m) => m.id === id)!; const m = getModule(wm.keys[0]); const Icon = m.icon; const on = active.id === id;
+    const wm = WORKSPACE_MODULES.find((m) => m.id === id)!; const m = getModule(wm.keys[0]); const Icon = m.icon; const on = !general && active.id === id;
     const link = (
       <Link to={wm.href ?? `/dashboard/ai/${wm.keys[0]}`} onClick={onNavigate} aria-current={on ? "page" : undefined} aria-label={compact ? wm.label : undefined}
         className={cn("flex items-center gap-2.5 rounded-lg text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", compact ? "h-9 w-9 justify-center" : "px-2.5 py-2",
@@ -78,7 +93,7 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
         {/* top actions */}
         <div className={cn("shrink-0 space-y-2 p-3", compact && "px-2 flex flex-col items-center")}>
           <Tooltip><TooltipTrigger asChild>
-            <Button onClick={() => go(`/dashboard/ai/${moduleKey}`)} variant={compact ? "ghost" : "outline"} size={compact ? "icon" : "default"} className={cn(!compact && "w-full justify-start gap-2 rounded-md h-9 text-[13px]")} aria-label="New chat">
+            <Button onClick={() => go(freshPath)} variant={compact ? "ghost" : "outline"} size={compact ? "icon" : "default"} className={cn(!compact && "w-full justify-start gap-2 rounded-md h-9 text-[13px]")} aria-label="New chat">
               <Plus className="h-[18px] w-[18px]" />{!compact && "New chat"}</Button></TooltipTrigger><TooltipContent side="right">New chat</TooltipContent></Tooltip>
           {!compact && (
             <div className="relative">
@@ -87,17 +102,19 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
               {search && <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>}
             </div>
           )}
-          {!compact && <WorkspaceContextPicker className="w-full justify-start" />}
+          {!compact && !general && <WorkspaceContextPicker className="w-full justify-start" />}
         </div>
 
-        {/* modules */}
+        {!compact && <AIProjectsSection scope={scope} go={go} />}
+
+        {/* modules remain available as secondary navigation */}
         <nav aria-label="CONTRIVER AI modules" className={cn("shrink-0 px-3 pb-2", compact && "px-2 space-y-1 flex flex-col items-center")}>
           {!compact && (
             <button type="button" onClick={() => setModulesOpen((v) => !v)} aria-expanded={modulesOpen} aria-controls="ai-module-list"
               className="flex w-full items-center justify-between rounded-md px-2 pb-1 pt-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <span>CONTRIVER AI modules</span>
+              <span>{general ? "Startup tools" : "CONTRIVER AI modules"}</span>
               <span className="flex items-center gap-1.5">
-                {!modulesOpen && <span className="max-w-[120px] truncate normal-case tracking-normal text-[11px] text-foreground/70">{WORKSPACE_MODULES.find((m) => m.id === active.id)?.label}</span>}
+                {!modulesOpen && !general && <span className="max-w-[120px] truncate normal-case tracking-normal text-[11px] text-foreground/70">{WORKSPACE_MODULES.find((m) => m.id === active.id)?.label}</span>}
                 <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", !modulesOpen && "-rotate-90")} aria-hidden />
                 <span className="sr-only">{modulesOpen ? "Collapse modules" : "Expand modules"}</span>
               </span>
@@ -119,7 +136,7 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
                   const on = c.id === conversationId; const Icon = getModule(c.module_type).icon;
                   return (
                     <li key={c.id} className={cn("group flex items-center rounded-lg", on ? "bg-accent" : "hover:bg-accent/50")}>
-                      <Link to={`/dashboard/ai/${c.module_type}/${c.id}`} onClick={onNavigate} aria-current={on ? "page" : undefined} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <Link to={conversationPath(c)} onClick={onNavigate} aria-current={on ? "page" : undefined} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                         <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
                         <span className="truncate">{c.title || "Untitled"}</span>
                         {c.is_favorite && <Star className="h-3 w-3 shrink-0 fill-warning text-warning" aria-label="Favorite" />}
@@ -130,7 +147,8 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
                           <DropdownMenuItem onClick={() => { setRenaming(c); setTitle(c.title); }}><Pencil className="mr-2 h-3.5 w-3.5" />Rename</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => update.mutate({ id: c.id, patch: { is_pinned: !c.is_pinned } })}>{c.is_pinned ? <PinOff className="mr-2 h-3.5 w-3.5" /> : <Pin className="mr-2 h-3.5 w-3.5" />}{c.is_pinned ? "Unpin" : "Pin"}</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => update.mutate({ id: c.id, patch: { is_favorite: !c.is_favorite } })}><Star className="mr-2 h-3.5 w-3.5" />{c.is_favorite ? "Remove favorite" : "Favorite"}</DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => doShare(c)}><Share2 className="mr-2 h-3.5 w-3.5" />Share link</DropdownMenuItem>
+                          {canMoveToProject(c) && <DropdownMenuItem onClick={() => setMoving(c)}><FolderInput className="mr-2 h-3.5 w-3.5" />Move to project</DropdownMenuItem>}
+                          {!c.project_id && <DropdownMenuItem onClick={() => doShare(c)}><Share2 className="mr-2 h-3.5 w-3.5" />Share link</DropdownMenuItem>}
                           <DropdownMenuSeparator />
                           <DropdownMenuItem onClick={() => setDeleting(c)} className="text-destructive focus:text-destructive"><Trash2 className="mr-2 h-3.5 w-3.5" />Delete</DropdownMenuItem>
                         </DropdownMenuContent>
@@ -158,6 +176,15 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
         </div>
       </div>
 
+      <Dialog open={!!moving} onOpenChange={(open) => { if (!open) setMoving(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader><DialogTitle>Move conversation</DialogTitle><DialogDescription>Choose a private project or return this conversation to general history.</DialogDescription></DialogHeader>
+          <div className="space-y-1 max-h-72 overflow-y-auto">
+            <Button className="w-full justify-start" variant="ghost" onClick={() => void doMove(null)} disabled={update.isPending}>General conversations</Button>
+            {(scope.list.data ?? []).map((p) => <Button key={p.id} className="w-full justify-start" variant="ghost" onClick={() => void doMove(p.id)} disabled={update.isPending}>{p.name}</Button>)}
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!renaming} onOpenChange={(o) => !o && setRenaming(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader><DialogTitle>Rename chat</DialogTitle><DialogDescription>Give this conversation a name you will recognise.</DialogDescription></DialogHeader>
@@ -173,7 +200,7 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
       </AlertDialog>
       <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Using CONTRIVER AI</DialogTitle><DialogDescription>Pick a module on the left, or just ask. When more detail is needed, CONTRIVER AI asks short questions with options you can tap or answer in your own words.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Using CONTRIVER AI</DialogTitle><DialogDescription>Start a general conversation, organize chats in private projects, or open an existing startup tool. Guided startup tools ask for evidence and missing inputs.</DialogDescription></DialogHeader>
           <ul className="space-y-2 text-sm">{AI_MODULES.filter((m) => m.key !== "explorer").map((m) => <li key={m.key}><span className="font-medium">{m.title}:</span> <span className="text-muted-foreground">{m.description}</span></li>)}</ul>
           <p className="text-xs text-muted-foreground">Enter sends. Shift+Enter adds a line. Scores and calculations come from CONTRIVE8's own formulas, never from the AI's guess; missing inputs are listed, not filled in.</p>
           <DialogFooter><Button variant="outline" onClick={() => setHelpOpen(false)}>Close</Button></DialogFooter>

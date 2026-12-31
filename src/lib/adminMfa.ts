@@ -16,8 +16,9 @@ export interface MfaLevels {
 
 /** Pure decision: what an admin must do before the admin area opens. */
 export function decideMfaStep(l: MfaLevels): MfaStep {
-  if (l.currentLevel === "aal2") return "allowed";
-  if (l.verifiedTotp > 0 || l.nextLevel === "aal2") return "challenge";
+  // AAL2 with nextLevel AAL1 is a stale token after factor removal. Require a live verified TOTP factor as well.
+  if (l.currentLevel === "aal2" && l.nextLevel === "aal2" && l.verifiedTotp > 0) return "allowed";
+  if (l.verifiedTotp > 0) return "challenge";
   return "enroll";
 }
 

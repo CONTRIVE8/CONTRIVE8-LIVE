@@ -1,7 +1,7 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.90.1";
+import { createClient } from "npm:@supabase/supabase-js@2";
 import { guardModule } from "../_shared/aiConfig.ts";
 import { weightedScore, type ValidationWeights } from "../_shared/aiMath.ts";
-import { withTelemetry, gatewayFetch, type ReqCtx } from "../_shared/guard.ts";
+import { withTelemetry, geminiFetch, type ReqCtx } from "../_shared/guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
@@ -69,22 +69,21 @@ function computeCompleteness(details: Record<string, unknown>): number {
   return Math.round((present / sections.length) * 100);
 }
 
-async function callGemini(ctx: ReqCtx, payload: unknown, apiKey: string) {
-  const resp = await gatewayFetch(ctx, {
+async function callGemini(ctx: ReqCtx, payload: unknown) {
+  const resp = await geminiFetch(ctx, {
     method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
   if (!resp.ok) {
-    const t = await resp.text();
-    throw new Error(`gateway:${resp.status}:${t}`);
+    await resp.body?.cancel();
+    throw new Error(`provider:${resp.status}`);
   }
   return await resp.json();
 }
 
 function buildScorePayload(workspaceName: string, summary: string) {
   return {
-    model: "google/gemini-3-flash-preview",
     messages: [
       { role: "system", content: "You are a startup validation expert. Score 0-100." },
       { role: "user", content: `Idea: ${workspaceName}\n\nDetails:\n${summary || "No details."}` },
@@ -130,8 +129,6 @@ Deno.serve(withTelemetry({ feature: "idea-validator", kind: "ai" }, async (req, 
     const { workspace_name, details, workspace_id } = await req.json();
     if (!workspace_name) throw new Error("Missing workspace_name");
 
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const authHeader = req.headers.get("Authorization") || "";
@@ -164,14 +161,14 @@ Deno.serve(withTelemetry({ feature: "idea-validator", kind: "ai" }, async (req, 
       fromCache = true;
     } else {
       const payload = buildScorePayload(workspace_name, detailsSummary);
-      const r1 = await callGemini(ctx, payload, LOVABLE_API_KEY).catch((e) => {
+      const r1 = await callGemini(ctx, payload).catch((e) => {
         if (e.message.includes("429")) throw new Response(JSON.stringify({ error: "Rate limit. Try again shortly." }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
         if (e.message.includes("402")) throw new Response(JSON.stringify({ error: "AI credits exhausted." }), { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } });
         throw e;
       });
       const a = parseTool(r1);
       // Confidence consistency: run lightweight second pass only on key axes
-      const r2 = await callGemini(ctx, payload, LOVABLE_API_KEY).catch(() => null);
+      const r2 = await callGemini(ctx, payload).catch(() => null);
       const b = r2 ? parseTool(r2) : a;
       const variance =
         Math.abs(a.market_demand - b.market_demand) +
@@ -182,7 +179,7 @@ Deno.serve(withTelemetry({ feature: "idea-validator", kind: "ai" }, async (req, 
       parsed = { ...a, _consistency: consistency };
       // Cache
       await userClient.from("ai_cache").upsert({
-        key: cacheKey, action: "validate", input: { name: workspace_name }, output: parsed, model: "google/gemini-3-flash-preview",
+        key: cacheKey, action: "validate", input: { name: workspace_name }, output: parsed, model: ctx.resolvedModel,
         expires_at: new Date(Date.now() + 7 * 86400 * 1000).toISOString(),
       });
     }
@@ -245,8 +242,8 @@ Deno.serve(withTelemetry({ feature: "idea-validator", kind: "ai" }, async (req, 
     });
   } catch (e) {
     if (e instanceof Response) return e;
-    console.error("idea-validator error:", e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }), {
+    console.error("idea-validator error:", e instanceof Error ? e.name : "unknown");
+    return new Response(JSON.stringify({ error: "Request failed. Please try again." }), {
       status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

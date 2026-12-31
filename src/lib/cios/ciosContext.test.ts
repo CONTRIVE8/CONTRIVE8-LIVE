@@ -60,7 +60,8 @@ describe("ai-chat Edge Function (static checks; the function itself was not run)
   it("normalises the client-supplied module name before rate limiting, using an own-property check", () => {
     expect(src).toMatch(/Object\.prototype\.hasOwnProperty\.call\(MODULE_PROMPTS, moduleType\)/);
     // the limiter is now the database-backed one: the total ("ai-chat") and the normalised module both must have room
-    expect(src).toMatch(/beginRequest\(admin, \{ feature: "ai-chat", also: \[`ai-chat:\$\{moduleKey\}`\]/);
+    expect(src).toMatch(/const quotaModule = general \? "mentor" : moduleKey/);
+    expect(src).toMatch(/beginRequest\(admin, \{ feature: "ai-chat", also: \[`ai-chat:\$\{quotaModule\}`\]/);
     expect(src).not.toMatch(/ai-chat:\$\{moduleType\}/);
   });
   it("reads the CIOS evaluation from the database after the workspace membership check, not from the request", () => {
