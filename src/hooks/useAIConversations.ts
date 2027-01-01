@@ -1,9 +1,9 @@
+import { matchesDelivery } from "@/lib/chatDelivery";
 import { useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import type { AIModuleKey } from "@/lib/aiModules";
-import { devError } from "@/lib/logger";
 
 export interface AIConversation {
   id: string;
@@ -141,16 +141,23 @@ export function useSaveMessage() {
   const { user } = useAuth();
   return useCallback(
     async (input: {
+      id?: string;
       conversationId: string;
       role: "user" | "assistant";
       content: string;
     }) => {
       const { error } = await supabase.from("conversation_messages").insert({
+        ...(input.id ? {id:input.id} : {}),
         conversation_id: input.conversationId,
         role: input.role,
         content: input.content,
       });
-      if (error) { devError("Failed to save message", error); throw error; }
+      if (error) {
+        if (error.code !== "23505" || !input.id) throw error;
+        const existing = await supabase.from("conversation_messages").select("id,conversation_id,role,content")
+          .eq("conversation_id", input.conversationId).eq("id",input.id).maybeSingle();
+        if (existing.error || !matchesDelivery({...input,id:input.id},existing.data)) throw error;
+      }
       await supabase
         .from("ai_conversations")
         .update({ updated_at: new Date().toISOString() } as never)

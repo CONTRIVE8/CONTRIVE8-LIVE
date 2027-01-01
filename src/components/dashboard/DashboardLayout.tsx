@@ -38,9 +38,9 @@ export function DashboardLayout() {
         <div className="fixed inset-0 pointer-events-none overflow-hidden">
         </div>
 
-        <DashboardSidebar />
-        <SidebarInset className={`flex flex-col flex-1 relative min-w-0 ${isAIRoute ? "h-screen overflow-hidden" : ""}`}>
-          <DashboardHeader />
+        {!isAIRoute && <DashboardSidebar />}
+        <SidebarInset className={`flex flex-col flex-1 relative min-w-0 ${isAIRoute ? "h-dvh overflow-hidden" : ""}`}>
+          {!isAIRoute && <DashboardHeader />}
           <div className={`flex-1 min-h-0 ${isAIRoute || isShortsRoute ? "overflow-hidden" : "overflow-auto"} ${isMessagesRoute || isAIRoute || isShortsRoute ? "" : "p-6 sm:p-8"}`}>
             {isMessagesRoute || isAIRoute || isShortsRoute ? (
               <Outlet />

@@ -90,8 +90,8 @@ export function AIWorkspaceSidebar({ moduleKey, conversationId, compact = false,
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className={cn("flex h-full min-h-0 flex-col", compact ? "items-center w-14" : "w-full")}>
-        {/* top actions */}
+      <div className={cn("flex h-full min-h-0 flex-col overflow-y-auto", compact ? "items-center w-14" : "w-full")}>
+        <Link to="/dashboard" aria-label="Back to dashboard" className="flex h-16 shrink-0 items-center gap-2 px-4 font-semibold hover:text-emerald-300"><span aria-hidden>←</span>{!compact && "CONTRIVE8"}</Link>
         <div className={cn("shrink-0 space-y-2 p-3", compact && "px-2 flex flex-col items-center")}>
           <Tooltip><TooltipTrigger asChild>
             <Button onClick={() => go(freshPath)} variant={compact ? "ghost" : "outline"} size={compact ? "icon" : "default"} className={cn(!compact && "w-full justify-start gap-2 rounded-md h-9 text-[13px]")} aria-label="New chat">

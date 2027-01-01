@@ -1,3 +1,8 @@
+import { prepareDelivery, type Delivery } from "@/lib/chatDelivery";
+import { useQuery } from "@tanstack/react-query";
+import { checkChatReadiness } from "@/lib/chatReadiness";
+import { providerControlsEnabled } from "@/lib/phase1Availability";
+import { supabase } from "@/integrations/supabase/client";
 import {pilotModes,pilotRequest,taskSpec,modeFor} from "@/lib/questioning/pilot";
 import { Contrive8Logo } from "@/components/brand/Contrive8Logo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -54,6 +59,17 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
   const { toast } = useToast();
   const { user } = useAuth();
   const general = moduleKey === "general";
+  const probe = general && !!user && providerControlsEnabled;
+  const readiness = useQuery({
+    queryKey: ["general-chat-ready", user?.id],
+    enabled: probe,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
+    queryFn: () => checkChatReadiness(import.meta.env.VITE_SUPABASE_URL, !!user,
+      () => supabase.functions.invoke("ai-chat", { body: { action: "readiness" } })),
+  });
+  const saveOnly = general && !(probe && readiness.data === true && !readiness.isFetching);
   const scope = useAIProjectScope(moduleKey, conversationId);
   const { data: memory } = useUserMemory(!general);
   const { activeWorkspace, workspaces } = useActiveWorkspace();
@@ -75,7 +91,7 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
   const { data: tasks = [] } = useConversationTasks(convId);
   const { create: createTask, patch: patchTask } = useAITaskMutations();
   const saveMessage = useSaveMessage();
-  const { stream, isStreaming, error: streamError } = useAIChatStream();
+  const { stream, stop, isStreaming, error: streamError } = useAIChatStream();
 
   const [streaming, setStreaming] = useState<string | null>(null); // text of the assistant reply in flight
   const [input, setInput] = useState("");
@@ -87,6 +103,18 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
   const [overrides, setOverrides] = useState<Record<string, AnswerMap>>({});
   const [sending, setSending] = useState(false);
   const sendLock = useRef(false);
+  const pendingUser = useRef<Delivery | null>(null);
+  const [unsaved, setUnsaved] = useState<Delivery | null>(null);
+  const retrySave = async () => {
+    if (!unsaved || sendLock.current || unsaved.conversationId !== convId) return;
+    sendLock.current=true; setSending(true);
+    try {
+      await saveMessage(unsaved);
+      setUnsaved(null); setFailedSend(null); setExplainFailed(null);
+      if (!conversationId && !embedded) navigate(baseHref+"/"+moduleKey+"/"+unsaved.conversationId,{replace:true});
+    } catch { toast({title:"Reply still unsaved",variant:"destructive"}); }
+    finally { sendLock.current=false; setSending(false); }
+  };
   const [running, setRunning] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<Record<string, string>>({});
   const [explainFailed, setExplainFailed] = useState<string | null>(null);
@@ -135,7 +163,11 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
       onDelta: (chunk) => { acc += chunk; setStreaming(acc); },
     });
     try {
-      if (text) await saveMessage({ conversationId: id, role: "assistant", content: text });
+      if (text) {
+        const message = prepareDelivery(null,id,"assistant",text);
+        try { await saveMessage(message); }
+        catch (error) { setUnsaved(message); throw error; }
+      }
       return text;
     } catch {
       toast({ title: "Couldn't save the reply", description: "Retry to keep your conversation history complete.", variant: "destructive" });
@@ -159,12 +191,13 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
     setFailedSend(null);
     let created = false; let id: string;
     try { ({ id, created } = await ensureConversation(titleText)); } catch { toast({ title: "Couldn't start chat", variant: "destructive" }); setInput(text); return; }
-    try { await saveMessage({ conversationId: id, role: "user", content }); }
+    pendingUser.current = prepareDelivery(pendingUser.current,id,"user",content);
+    try { await saveMessage(pendingUser.current); pendingUser.current = null; }
     catch { toast({ title: "Couldn't save your message", description: "Your draft is still here. Try again.", variant: "destructive" }); return; }
     setInput(""); setAttachments([]);
     // Production's legacy endpoint maps unknown modules to mentor and loads
     // cross-chat context. Keep general messages private while replies are held.
-    if (general) {
+    if (saveOnly) {
       finishNavigation(created || !conversationId, id);
       return;
     }
@@ -240,7 +273,7 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
   const handleSend = async (override?: string, opts?: { skipHandoff?: boolean }) => {
     const text = (override ?? input).trim();
     const atts = override === undefined ? attachments : [];
-    if ((!text && atts.length === 0) || sendLock.current || isStreaming || running || reading.length > 0 || scope.checking || scope.unavailable || savedChatChecking || savedChatUnavailable || loadingMessages || messageError || !user) return;
+    if ((!text && atts.length === 0) || unsaved || sendLock.current || isStreaming || running || reading.length > 0 || scope.checking || scope.unavailable || savedChatChecking || savedChatUnavailable || loadingMessages || messageError || !user) return;
     sendLock.current = true; setSending(true);
     try {
       if (atts.length > 0 || general) { await sendChat(text, atts); return; }
@@ -272,7 +305,7 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
 
   const copyMsg = async (id: string, content: string) => { await navigator.clipboard.writeText(content); setCopied(id); setTimeout(() => setCopied(null), 1500); };
   const fileProps = embedded ? {} : { attachments, reading, onFiles: (f: File[]) => void addFiles(f), onRemoveAttachment: (id: string) => setAttachments((a) => a.filter((x) => x.id !== id)) };
-  const retryLast = () => { if (failedSend) { const t = failedSend.text; void (async () => { setFailedSend(null); const id = convId; if (!id) return; const reply = await streamReply(id, history()); if (!reply) setFailedSend({ text: t }); else if (!conversationId) finishNavigation(true, id); })(); } };
+  const retryLast = () => { if (failedSend && !saveOnly && !isStreaming && !sending) { const t = failedSend.text; void (async () => { setFailedSend(null); const id = convId; if (!id) return; const reply = await streamReply(id, history()); if (!reply) setFailedSend({ text: t }); else if (!conversationId) finishNavigation(true, id); })(); } };
 
   const hasWorkspace = !!effectiveWorkspaceId;
   const memoryActive = !general && !!(memory?.memory_summary || memory?.startup_name || memory?.startup_stage);
@@ -299,19 +332,19 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
           {loadingMessages && convId && items.length === 0 && <div className="flex justify-center py-16" aria-busy="true"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /><span className="sr-only">Loading conversation</span></div>}
 
           {empty && (
-            <div className="text-center">
-              {(moduleKey === "mentor" || general)
+            <div className={general ? "text-left mx-auto max-w-2xl w-full" : "text-center"}>
+              {general ? <div className="mb-5 flex items-center gap-2 text-xs uppercase tracking-[0.18em] text-emerald-300"><span className="h-px w-7 bg-emerald-300"/>Private workspace</div> : moduleKey === "mentor"
                 ? <Contrive8Logo variant="full" width={general ? "clamp(140px, 33vw, 210px)" : "clamp(180px, 40vw, 260px)"} glow={general ? "none" : "medium"} animated={!general} className="mb-4" label="CONTRIVER AI by CONTRIVE8" />
                 : <div className="mx-auto mb-4 h-10 w-10 rounded-md bg-primary/10 text-primary flex items-center justify-center"><ModIcon className="h-5 w-5" aria-hidden /></div>}
-              <h1 className="text-[28px] sm:text-[32px] leading-tight font-semibold tracking-tight">{general ? scope.project ? scope.project.name : "What would you like to build, learn or solve today?" : moduleKey === "mentor" ? "How can CONTRIVER AI help you build today?" : mod.title}</h1>
-              <p className="mt-2 text-muted-foreground max-w-xl mx-auto text-[15px]">{general && scope.project ? "Start a private conversation in this project." : moduleKey === "mentor" ? "Your AI Co-Founder for startup discovery, validation, strategy and growth." : mod.description}</p>
-              <div className="mt-6 text-left"><Composer workspace={general} saveOnly={general} value={input} onChange={setInput} onSend={() => handleSend()} busy={sending || isStreaming || !!running} placeholder={general ? "Write a message to save…" : mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps} /></div>
+              <h1 className="text-3xl sm:text-4xl leading-tight font-sans font-medium tracking-tight break-words">{general ? scope.project ? scope.project.name : "What’s on your mind?" : moduleKey === "mentor" ? "How can CONTRIVER AI help you build today?" : mod.title}</h1>
+              <p className="mt-2 text-muted-foreground text-[15px]">{general && scope.project ? "Start a private conversation in this project." : moduleKey === "mentor" ? "Your AI Co-Founder for startup discovery, validation, strategy and growth." : mod.description}</p>
+              <div className="mt-6 text-left"><Composer workspace={general} saveOnly={saveOnly} value={input} onChange={setInput} onSend={() => handleSend()} busy={sending || isStreaming || !!running} placeholder={saveOnly ? "Write a message to save…" : mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps} /></div>
               {chips.actions.length > 0 && <div className="mt-5 flex flex-wrap justify-center gap-2" aria-label="Suggested actions">
                 {chips.actions.map((q) => <button key={q.label} type="button" onClick={() => openChip(q)} className="rounded-full border bg-card px-3.5 py-1.5 text-sm hover:bg-accent/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{q.label}</button>)}
               </div>}
               {chips.prompts.length > 0 && (
                 <div className={cn("mt-3 gap-2", general ? "grid grid-cols-1 sm:grid-cols-2" : "flex flex-wrap justify-center")}>
-                  {chips.prompts.map((p) => <button key={p} type="button" onClick={() => general ? setInput(p) : void handleSend(p)} className={cn("text-muted-foreground hover:text-foreground hover:bg-accent/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", general ? "rounded-lg border px-3 py-3 text-left text-sm" : "rounded-full px-3 py-1 text-xs")}>{p}</button>)}
+                  {chips.prompts.map((p) => <button key={p} type="button" onClick={() => general ? setInput(p) : void handleSend(p)} className={cn("text-muted-foreground hover:text-foreground hover:bg-accent/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", general ? "rounded-xl border border-white/10 px-4 py-4 text-left text-sm" : "rounded-full px-3 py-1 text-xs")}>{p}</button>)}
                 </div>
               )}
               {moduleKey==="market"&&<div className="mt-5 space-y-2"><h3 className="font-medium">CIOS 2.0 · Pilot</h3><div className="flex flex-wrap justify-center gap-2">{pilotModes.map((mode,i)=><button type="button" className="rounded-xl border p-3 text-sm hover:bg-accent" key={mode} onClick={()=>void startTask(pilotRequest(mode),"cios_evaluation")}>{mode}<span className="block text-xs text-muted-foreground">About {["2–3","8–12","20–30"][i]} min</span></button>)}</div></div>}
@@ -332,13 +365,21 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
             }
             const m = it.m;
             return m.role === "user" ? (
-              <UserBubble key={it.key} content={m.content} />
+              <div key={it.key}><UserBubble content={m.content} />
+                {general && !m.content.includes("<attachment") && !sending && !input && !attachments.length && <button className="ml-auto block text-xs text-muted-foreground hover:underline" onClick={()=>{setInput(m.content); toBottom();}}>Edit as new message</button>}</div>
             ) : (
               <div key={it.key} className="group flex gap-3">
                 <div className="mt-1 h-7 w-7 shrink-0 rounded-full bg-primary/10 text-primary flex items-center justify-center"><BrainCircuit className="h-3.5 w-3.5" aria-hidden /></div>
                 <div className="min-w-0 flex-1 text-[15px]"><Markdown>{m.content}</Markdown>
                   <button type="button" onClick={() => copyMsg(m.id, m.content)} className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    {copied === m.id ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}{copied === m.id ? "Copied" : "Copy"}</button></div>
+                    {copied === m.id ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}{copied === m.id ? "Copied" : "Copy"}</button>
+                  {!unsaved && !saveOnly && !isStreaming && !sending && !running && stored.at(-1)?.id === m.id && stored.at(-2)?.role === "user" && !tasks.length &&
+                    <button className="ml-4 text-xs text-muted-foreground hover:underline" onClick={async()=>{
+                      if (!convId || sendLock.current) return;
+                      sendLock.current=true; setSending(true);
+                      try { await streamReply(convId, history().slice(0,-1)); }
+                      finally {sendLock.current=false; setSending(false);}
+                    }}>Regenerate</button>}</div>
               </div>
             );
           })}
@@ -350,11 +391,18 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
             </div>
           )}
 
-          {(failedSend || explainFailed) && streaming == null && (
+          {isStreaming && <Button variant="outline" onClick={stop}>Stop generating</Button>}
+          {unsaved && <div role="alert" className="rounded-lg border p-4 space-y-3">
+            <p>Reply received but not saved. Retry saving before leaving this chat.</p>
+            <pre className="whitespace-pre-wrap break-words text-sm">{unsaved.content}</pre>
+            <Button disabled={sending} onClick={retrySave}>Retry saving reply</Button>
+            <Button variant="ghost" disabled={sending} onClick={()=>{setUnsaved(null);setFailedSend(null);setExplainFailed(null);}}>Discard unsaved reply</Button>
+          </div>}
+          {!unsaved && (failedSend || explainFailed) && streaming == null && (
             <div role="alert" className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
               <AlertCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" aria-hidden />
               <div className="flex-1"><p>{streamError ?? "The reply could not be completed."}</p><p className="text-xs text-muted-foreground">{explainFailed ? "Your results above are saved." : "Your message was saved."}</p></div>
-              <Button size="sm" variant="outline" onClick={() => { if (explainFailed) { const t = tasks.find((x) => x.id === explainFailed); if (t) { const run = runTask(t.task_type, answersOf(t), ctx, t.original_request); void explain(t, run); } } else retryLast(); }}><RotateCcw className="h-3.5 w-3.5 mr-1" />Retry</Button>
+              <Button size="sm" variant="outline" disabled={saveOnly || isStreaming || sending} onClick={() => { if (explainFailed) { const t = tasks.find((x) => x.id === explainFailed); if (t) { const run = runTask(t.task_type, answersOf(t), ctx, t.original_request); void explain(t, run); } } else retryLast(); }}><RotateCcw className="h-3.5 w-3.5 mr-1" />Retry</Button>
             </div>
           )}
         </div>
@@ -375,7 +423,7 @@ export function AIChat({ moduleKey, conversationId, workspaceId = null, workspac
                 <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Dismiss" onClick={() => setHandoff(null)}><X className="h-3.5 w-3.5" /></Button>
               </div>
             )}
-            <Composer workspace={general} saveOnly={general} value={input} onChange={setInput} onSend={() => handleSend()} busy={sending || isStreaming || !!running} disabled={loadingMessages} placeholder={general ? "Write a message to save…" : activeTask ? "Answer above, or ask something else…" : mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps}>
+            <Composer workspace={general} saveOnly={saveOnly} value={input} onChange={setInput} onSend={() => handleSend()} busy={sending || isStreaming || !!running} disabled={loadingMessages || !!unsaved} placeholder={saveOnly ? "Write a message to save…" : activeTask ? "Answer above, or ask something else…" : mod.placeholder} autoFocusKey={convId ?? "new"} {...fileProps}>
               <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-muted-foreground"><ModIcon className="h-3 w-3" aria-hidden />{mod.title}</span>
                 <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5", hasWorkspace ? "border-success/30 bg-success/10 text-success " : "text-muted-foreground")}>{general && scope.project ? `Project: ${scope.project.name}` : hasWorkspace ? `Startup: ${workspaceLabel ?? "active"}` : "General mode"}</span>
